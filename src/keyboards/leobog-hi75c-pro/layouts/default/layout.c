@@ -31,7 +31,7 @@
 #define FN MO(_FL)
 
 enum rgb_keycodes {
-    HI_FX = SAFE_RANGE, // next backlight effect
+    HI_FX = KB_SAFE_RANGE, // next backlight effect
     HI_BRU,             // brightness up
     HI_BRD,             // brightness down
     HI_SPU,             // effect speed up
@@ -68,11 +68,12 @@ const uint16_t keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * F1/F2 screen brightness, F5/F6 backlight brightness, F7-F9 media, F10-F12 mute/volume,
      * Del = Insert, End = Home, U/I/O = PrintScreen/ScrollLock/Pause,
      * \\ = next effect, Tab = next colour, Up/Down = backlight brightness, Left/Right = speed.
-     * The stock wireless-link and Win-lock functions are not here yet.
+     * ` = 2.4G and 1-3 = Bluetooth slots: tap to switch slot, hold 3 s to pair (kb.c).
+     * Win lock is not here yet.
      */
     [_FL] = LAYOUT_75(
         _______,          KC_BRID, KC_BRIU, _______, _______, HI_BRD, HI_BRU, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______,
-        _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_INS,
+        LNK_24G, LNK_BT1, LNK_BT2, LNK_BT3, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_INS,
         HI_COL, _______, _______, _______, _______, _______, _______, KC_PSCR, KC_SCRL, KC_PAUS, _______, _______, _______, HI_FX,  KC_HOME,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,          _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,          HI_BRU, _______,

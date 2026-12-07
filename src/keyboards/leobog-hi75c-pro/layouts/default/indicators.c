@@ -18,7 +18,6 @@
 #include "keyboard.h"
 #include "led_effect.h"
 #include "user_matrix.h"
-#include "encoder.h"
 #include "rgb.h"
 #include <string.h>
 
@@ -61,6 +60,9 @@ static uint8_t  led_phase;
 static uint8_t  flash_steps;
 static uint8_t  flash_mask;
 static uint8_t  last_led_state;
+static uint8_t  blink_steps;   // effect steps, for the link key's blink
+static uint8_t  link_ind;      // kb_link_indicator()
+static bool     link_lit;      // the link key is on in this blink phase
 static bool     render_dirty;
 
 // ---------------------------------------------------------------- PWM
@@ -165,7 +167,7 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
     (void)keyboard;
     (void)current_step;
 
-    encoder_sample(); // the knob needs a faster poll than the main loop gives while it repaints
+    kb_subframe_tick(); // knob sampling and the radio time base
 
     load_anodes(led_fb[led_col]);
     user_matrix_col_select(led_col);
@@ -351,6 +353,23 @@ static void anim_step(void)
     if (flash_steps && --flash_steps == 0) {
         render_dirty = true; // the confirm flash just ended
     }
+    blink_steps++;
+}
+
+// Link key: fast blink while pairing, slow while reconnecting, solid for a moment once
+// connected. Steps are ~38 ms.
+static bool link_key_on(uint8_t ind)
+{
+    switch (LINK_IND_PATTERN(ind)) {
+        case LINK_IND_FAST:
+            return (blink_steps & 0x04) != 0; // ~150 ms on, ~150 ms off
+        case LINK_IND_SLOW:
+            return (blink_steps & 0x10) != 0; // ~0.6 s on, ~0.6 s off
+        case LINK_IND_SOLID:
+            return true;
+        default:
+            return false;
+    }
 }
 
 // Each LED's final value is computed first and stored once: the ISR reads led_fb at any
@@ -372,6 +391,8 @@ static void render_frame(void)
     const uint8_t flash_g  = (flash_on && (flash_mask & FLASH_GREEN)) ? INDICATOR_LEVEL : 0;
     const uint8_t flash_b  = (flash_on && (flash_mask & FLASH_RED)) ? INDICATOR_LEVEL : 0;
     const uint8_t knob_r   = (fx == HI_FX_OFF) ? 0 : bri; // purple, follows the backlight
+    const uint8_t link_col = LINK_IND_PATTERN(link_ind) ? LINK_IND_COL(link_ind) : 0xFF;
+    const bool    link_bt  = (link_ind & LINK_IND_BT) != 0;
 
     for (uint8_t c = 0; c < LED_COLS; c++) {
         for (uint8_t r = 0; r < LED_ROWS; r++) {
@@ -389,6 +410,11 @@ static void render_frame(void)
                 v[0] = knob_r;
                 v[1] = 0;
                 v[2] = 0;
+            } else if (r == LINK_IND_ROW && c == link_col) {
+                // blue for a Bluetooth slot, green for 2.4G; dark between blinks
+                v[0] = 0;
+                v[1] = (link_lit && !link_bt) ? INDICATOR_LEVEL : 0;
+                v[2] = (link_lit && link_bt) ? INDICATOR_LEVEL : 0;
             } else {
                 switch (fx) {
                     case HI_FX_RADIAL:
@@ -453,6 +479,14 @@ void indicators_render()
                 }
             }
         }
+    }
+
+    const uint8_t ind = kb_link_indicator();
+    const bool    lit = link_key_on(ind);
+    if (ind != link_ind || lit != link_lit) {
+        link_ind     = ind;
+        link_lit     = lit;
+        render_dirty = true;
     }
 
     const uint8_t led_state = keyboard_state.led_state;

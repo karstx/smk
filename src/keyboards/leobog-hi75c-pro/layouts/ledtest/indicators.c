@@ -11,7 +11,6 @@
 #include "gpio.h"
 #include "pwm.h"
 #include "user_matrix.h"
-#include "encoder.h"
 #include "debug.h"
 #include "ledtest.h"
 #include <string.h>
@@ -186,7 +185,7 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
     (void)keyboard;
     (void)current_step;
 
-    encoder_sample(); // the knob needs a faster poll than the main loop gives while it repaints
+    kb_subframe_tick(); // knob sampling and the radio time base
 
     load_anodes(led_fb[led_col]);
 
