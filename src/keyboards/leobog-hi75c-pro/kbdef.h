@@ -73,9 +73,13 @@
 #define LED_KNOB_FLASH_COL 6
 #define LED_KNOB_MAIN_COL  7
 
+// Extra subframes per frame that light only the single-colour LEDs on row 5 (Caps/Scroll/
+// battery, the knob flash), which are dim at one column's share of the time.
+#define LED_BOOST_SUBFRAMES 4
+
 // One whole LED frame between matrix scans (the stock firmware likewise samples each
 // column once per 20-phase LED cycle).
-#define LED_SUBFRAMES_PER_SCAN LED_COLS
+#define LED_SUBFRAMES_PER_SCAN (LED_COLS + LED_BOOST_SUBFRAMES)
 
 // Three-position mode switch, read by the stock firmware in 0x84CF. These are inputs with
 // pull-ups that the switch grounds, so they must never be driven: P7.4 low is 2.4G, P4.5
@@ -97,9 +101,9 @@
 #define RF_UART_READY     P4_7
 #define RF_UART_READY_P4_7 _P4_7
 
-// The board's time base for the radio: one tick per LED subframe, 15 of 400 us plus a
-// ~420 us matrix slot per scan, so about 2340 a second.
-#define RF_UART_TICKS_PER_SEC 2340u
+// The board's time base for the radio: one tick per LED subframe, 19 of 400 us plus a
+// ~420 us matrix slot per scan, so about 2370 a second.
+#define RF_UART_TICKS_PER_SEC 2370u
 
 // kb.c: the layouts' indicators_update_step calls it once per LED subframe.
 void kb_subframe_tick(void);

@@ -33,7 +33,7 @@ _Static_assert(LED_GEOMETRY_ROWS == LED_ROWS && LED_GEOMETRY_COLS == LED_COLS, "
 #define LED_SPEED_MIN          1
 #define LED_SPEED_MAX          16
 
-#define INDICATOR_LEVEL 160 // Caps/Scroll Lock and the knob's confirm flashes
+#define INDICATOR_LEVEL 255 // full: Caps/Scroll Lock, battery, link key and the knob's confirm flashes
 
 // The effect clock: one step per this many subframes (~38 ms at 400 us each, plus scans).
 #define ANIM_SUBFRAMES 96
@@ -50,6 +50,12 @@ _Static_assert(LED_GEOMETRY_ROWS == LED_ROWS && LED_GEOMETRY_COLS == LED_COLS, "
 extern uint8_t matrix[MATRIX_COLS]; // matrix.c: bit r of matrix[c] set while (r, c) is pressed
 
 static uint8_t led_fb[LED_COLS][LED_ROWS][3];
+
+// Boost subframes: column `boost_col[i]` again, with only its row-5 LEDs (boost_fb[i & 1]).
+// Caps/Scroll/battery and the knob flash LEDs get three times a column's on-time.
+_Static_assert(LED_BOOST_SUBFRAMES == 4, "boost_col lists four subframes");
+static const __code uint8_t boost_col[LED_BOOST_SUBFRAMES] = {LED_IND_COL, LED_KNOB_FLASH_COL, LED_IND_COL, LED_KNOB_FLASH_COL};
+static uint8_t              boost_fb[2][LED_ROWS][3]; // rows 0-4 stay dark
 static uint8_t heat[LED_COLS][LED_ROWS]; // reactive: 255 on press, fading to 0
 
 static uint8_t          led_col;       // ISR: the column lit this subframe
@@ -171,14 +177,20 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
 
     kb_subframe_tick(); // knob sampling and the radio time base
 
-    load_anodes(led_fb[led_col]);
-    user_matrix_col_select(led_col);
+    if (led_col < LED_COLS) {
+        load_anodes(led_fb[led_col]);
+        user_matrix_col_select(led_col);
+    } else {
+        const uint8_t b = (uint8_t)(led_col - LED_COLS);
+        load_anodes(boost_fb[b & 1]);
+        user_matrix_col_select(boost_col[b]);
+    }
 
     if (anim_subframes != 0xFF) {
         anim_subframes++;
     }
 
-    if (++led_col >= LED_COLS) {
+    if (++led_col >= LED_COLS + LED_BOOST_SUBFRAMES) {
         led_col = 0;
         return true;
     }
@@ -446,6 +458,13 @@ static void render_frame(void)
             px[0]               = v[0];
             px[1]               = v[1];
             px[2]               = v[2];
+
+            if (r == LED_IND_ROW && (c == LED_IND_COL || c == LED_KNOB_FLASH_COL)) {
+                px    = boost_fb[c == LED_IND_COL ? 0 : 1][r];
+                px[0] = v[0];
+                px[1] = v[1];
+                px[2] = v[2];
+            }
         }
     }
 }
