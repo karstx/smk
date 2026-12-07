@@ -93,11 +93,11 @@ channel CON `0x01`, group CON `0x89`, PWM0 interrupt enabled (`IEN1 |= 0x02`). A
 | P0.5/P0.6 | in, pull-up      | encoder A/B, quadrature-decoded in `0x87F4` as `(P0 >> 5) & 3` |
 | P5.5/P5.6 | EUART TXD/RXD    | radio module link: `SCON = 0x50`, `SBRT = 0xFFFB`, `SFINE = 0x0C`, `MAPPING` untouched |
 | P0.2      | out while sending | driven low for the whole of each frame to the radio, then released (input, latch high) |
-| P4.4      | in, no pull-up   | debounced x3. Sets a mode flag and drives P7.6. Likely USB VBUS / connection detect |
+| P4.4      | in, no pull-up   | high on USB power (debounced x3, as stock). Drives P7.6 |
 | P7.4/P4.5 | in, pull-up      | 3-position mode switch, debounced x10 in `0x84CF`: P7.4 low = 2.4G, P4.5 low = Bluetooth, both high = wired. **Never drive these.** |
 | P4.7      | in, no pull-up   | radio ready: frames go out only while it is high, and the module holds it low while it answers |
-| P7.6      | out              | follows the P4.4 state                                        |
-| P7.7      | in, pull-up      | debounced x20. Likely charge status                           |
+| P7.6      | out              | low on USB power, high on battery (as stock)                  |
+| P7.7      | in, pull-up      | charger CHRG: low while charging (20 samples on, 200 off, as stock) |
 | P0.3/P0.4/P0.7, P7.5 | out   | not identified yet                                            |
 
 The stock reset init is at `0xA81B` (`PxCR`/`PxPCR`/`Px` values) and the sleep parking routine is at `0x006E`.
@@ -137,7 +137,7 @@ Frames start with `01`; then the command.
 | `01 09 type len name[17] 00.. ck` | 32 | Bluetooth name: type 0 = the BT 5.0 name, 1 = the BT 3.0 name (stock `LB Hi75C Pro 5.0 `). At most 17 characters: longer names come out cut. Each slot advertises twice, as Bluetooth LE (the 5.0 name) and classic (the 3.0 name), with separate addresses. The module keeps one name of each for all slots, so SMK resends both (`Hi75C Pro BTn 5.0` / `3.0`) before selecting or pairing a slot. Names sent while the module idles (after `0E`) are ignored |
 | `01 0B arg 00 00 ck` | 6 | sleep: 0 while connected (after `01 0C 08 07`), 1 otherwise |
 | `01 0C lo hi 00 ck` | 6 | sent as `08 07` before sleeping while connected |
-| `01 0D level 00 00 ck` | 6 | battery level, when it changes |
+| `01 0D level 00 00 ck` | 6 | battery level 0-100 for the host, when it changes. Stock derives it from the status reading: `(raw - 715) * 10 / 22`, clamped, moved 1 % at a time towards it (up only on USB, down only on battery), 99 % while charging |
 | `01 0E 00 00 00 ck` | 6 | the keyboard went wired: the module idles (reports link `0A`) |
 | `01 F0 00 00 00 ck` | 6 | acknowledges a type-03 frame from the module |
 

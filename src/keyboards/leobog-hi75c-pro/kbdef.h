@@ -116,6 +116,21 @@ void kb_subframe_tick(void);
 #define LINK_IND_COL(v)     ((v) & 0x03)
 uint8_t kb_link_indicator(void);
 
+// Power, as the stock firmware reads it (0x9417): P4.4 is high while USB powers the board,
+// P7.7 is low while the charger charges (its CHRG output), and P7.6 is driven low on USB
+// power and high on battery.
+#define USB_POWER       P4_4
+#define USB_POWER_P4_4  _P4_4
+#define CHARGING_N      P7_7
+#define CHARGING_N_P7_7 _P7_7
+#define POWER_CTL       P7_6
+#define POWER_CTL_P7_6  _P7_6
+
+// kb.c: the battery LED's pattern (LINK_IND_* patterns), and the level in percent
+// (0xFF until the radio has reported one).
+uint8_t kb_battery_indicator(void);
+uint8_t kb_battery_percent(void);
+
 // Board keycodes. Layouts number theirs from KB_SAFE_RANGE.
 enum kb_keycodes {
     LNK_24G = SAFE_RANGE, // Fn+`: hold 3 s to pair the 2.4G dongle (switch on 2.4G)

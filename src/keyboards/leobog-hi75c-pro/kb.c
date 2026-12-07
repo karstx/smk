@@ -30,6 +30,31 @@ static uint16_t connected_at;
 static bool     connected_shown;
 static uint8_t  last_state;
 
+// ---- power and battery, after the stock firmware (0x9417, 0x7FEF)
+
+#define POWER_SAMPLE_TICKS (RF_UART_TICKS_PER_SEC / 100u) // ~10 ms
+#define USB_POWER_SAMPLES  3
+#define CHARGING_ON        20  // CHRG low this many samples: charging
+#define CHARGING_OFF       200 // CHRG high this many samples: done (or not charging)
+
+#define BATTERY_RAW_EMPTY 715 // percent = (raw - 715) * 10 / 22, so 100 % at 935
+#define BATTERY_RAW_DIV   22
+#define BATTERY_LOW       10  // percent, the stock low warning (raw < 737)
+#define BATTERY_UNKNOWN   0xFF
+
+// Status frames between 1 % steps, by tens of percent the reading is away.
+static const __code uint8_t battery_step_every[] = {20, 10, 5, 2};
+
+static bool     usb_power;
+static bool     charging;
+static uint8_t  usb_power_n;
+static uint8_t  charging_n;
+static uint16_t power_sampled_at;
+
+static uint8_t battery_pct = BATTERY_UNKNOWN;
+static uint8_t battery_sent = BATTERY_UNKNOWN;
+static uint8_t battery_wait;
+
 static rf_uart_mode_t read_switch(void)
 {
     if (!MODE_SW_A) {
@@ -49,6 +74,7 @@ static uint8_t saved_bt_slot(void)
 
 static void apply_conn_mode(rf_uart_mode_t mode)
 {
+    battery_sent   = BATTERY_UNKNOWN; // resent with the next reading
     conn_mode      = mode;
     hold_keycode   = 0;
     pair_requested = false;
@@ -56,8 +82,100 @@ static void apply_conn_mode(rf_uart_mode_t mode)
     rf_uart_set_mode(mode, saved_bt_slot());
 }
 
+static void power_task(void)
+{
+    const uint16_t now = rf_uart_now();
+    if ((uint16_t)(now - power_sampled_at) < POWER_SAMPLE_TICKS) {
+        return;
+    }
+    power_sampled_at = now;
+
+    if ((bool)USB_POWER != usb_power) {
+        if (++usb_power_n >= USB_POWER_SAMPLES) {
+            usb_power_n = 0;
+            usb_power   = !usb_power;
+            battery_pct = BATTERY_UNKNOWN; // start again from the next reading, as stock
+            dprintf("power: %s\r\n", usb_power ? "usb" : "battery");
+        }
+    } else {
+        usb_power_n = 0;
+    }
+    POWER_CTL = !usb_power;
+
+    if (!CHARGING_N != charging) {
+        if (++charging_n >= (charging ? CHARGING_OFF : CHARGING_ON)) {
+            charging_n = 0;
+            charging   = !charging;
+            dprintf("power: %s\r\n", charging ? "charging" : "not charging");
+        }
+    } else {
+        charging_n = 0;
+    }
+}
+
+// One status frame's battery reading. The level moves 1 % at a time towards it, only up
+// while on USB power and only down on battery, unless it is far off.
+static void battery_update(uint16_t raw)
+{
+    uint8_t target = 0;
+    if (raw > BATTERY_RAW_EMPTY) {
+        const uint16_t pct = (uint16_t)((raw - BATTERY_RAW_EMPTY) * 10u / BATTERY_RAW_DIV);
+        target             = pct > 100 ? 100 : (uint8_t)pct;
+    }
+
+    if (battery_pct == BATTERY_UNKNOWN) {
+        battery_pct  = target;
+        battery_wait = 0;
+    } else if (target != battery_pct) {
+        const bool    up   = target > battery_pct;
+        const uint8_t diff = up ? (uint8_t)(target - battery_pct) : (uint8_t)(battery_pct - target);
+        const uint8_t tens = diff / 10;
+        const uint8_t jump = usb_power ? 20 : 30;
+
+        if (diff >= jump) {
+            battery_pct = target;
+        } else if (up == usb_power && ++battery_wait >= battery_step_every[tens < 3 ? tens : 3]) {
+            battery_wait = 0;
+            battery_pct  = up ? (uint8_t)(battery_pct + 1) : (uint8_t)(battery_pct - 1);
+        }
+    }
+
+    // 100 % only once the charger has finished
+    if (charging && battery_pct == 100) {
+        battery_pct = 99;
+    } else if (usb_power && !charging && battery_pct >= 95) {
+        battery_pct = 100;
+    }
+
+    keyboard_state.battery_level = (uint8_t)((uint16_t)battery_pct * 7u / 100u);
+    keyboard_state.low_power     = !usb_power && battery_pct < BATTERY_LOW;
+
+    if (battery_pct != battery_sent) {
+        battery_sent = battery_pct;
+        dprintf("battery %d%% (raw %u)\r\n", battery_pct, raw);
+        rf_uart_set_battery(battery_pct);
+    }
+}
+
+uint8_t kb_battery_percent(void)
+{
+    return battery_pct;
+}
+
+// Stock: on while charging; on battery, a warning when low.
+uint8_t kb_battery_indicator(void)
+{
+    if (usb_power) {
+        return charging ? LINK_IND_SOLID : 0;
+    }
+    return (battery_pct != BATTERY_UNKNOWN && battery_pct < BATTERY_LOW) ? LINK_IND_FAST : 0;
+}
+
 void kb_init()
 {
+    usb_power = USB_POWER;
+    charging  = !CHARGING_N;
+    POWER_CTL = !usb_power;
     rf_uart_init();
     // settings are not loaded yet; the first kb_update_switches pass applies the mode
     conn_mode = (rf_uart_mode_t)0xFF;
@@ -150,6 +268,8 @@ static void status_task(void)
     }
     rf_uart_status.fresh = false;
 
+    battery_update(rf_uart_status.battery);
+
     // A status still showing the previous slot says nothing about the selected one.
     const uint8_t link = conn_mode == RF_UART_BT ? saved_bt_slot() : RF_LINK_24G;
     if (rf_uart_status.link != link) {
@@ -227,6 +347,7 @@ void kb_send_extra(__xdata report_extra_t *report)
 void kb_update()
 {
     encoder_task();
+    power_task();
     pairing_hold_task();
     status_task();
     rf_uart_task();
