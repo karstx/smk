@@ -7,6 +7,7 @@
 #include "debug.h"
 #include "encoder.h"
 #include "rf_uart.h"
+#include <string.h>
 
 // Connection follows the stock firmware: the three-position switch picks wired, 2.4G or
 // Bluetooth. Fn+1..3 picks the Bluetooth slot, and holding it (or Fn+` on 2.4G) for three
@@ -14,7 +15,11 @@
 // work whichever way the switch is set; reports go only where the switch points.
 
 #define SWITCH_DEBOUNCE_ITERS 256
-#define PAIR_HOLD_TICKS       (3u * RF_UART_TICKS_PER_SEC)
+#define HOLD_TICKS            (3u * RF_UART_TICKS_PER_SEC) // pairing and factory reset
+
+extern uint8_t action_layer; // matrix.c: 0 once Fn is released
+
+static bool win_locked;
 
 static rf_uart_mode_t conn_mode;
 
@@ -210,8 +215,49 @@ static bool link_key_applies(uint16_t keycode)
     return keycode == LNK_24G ? conn_mode == RF_UART_24G : conn_mode == RF_UART_BT;
 }
 
+bool kb_win_locked(void)
+{
+    return win_locked;
+}
+
+// Back to the stock state: lighting defaults, Bluetooth slot 1, Win lock off. Pairings
+// stay in the radio module.
+static void factory_reset(void)
+{
+    dprintf("factory reset\r\n");
+    win_locked = false;
+    memset(&user_settings, 0, sizeof(user_settings));
+    user_settings.rf_link = 1;
+    indicators_factory_reset(); // lighting defaults, saves
+    if (conn_mode == RF_UART_BT) {
+        rf_uart_set_mode(RF_UART_BT, 1);
+        last_state = RF_STATE_IDLE;
+    }
+}
+
 bool kb_process_record(uint16_t keycode, bool key_pressed)
 {
+    switch (keycode) {
+        case KC_LGUI:
+        case KC_RGUI:
+            // a release always goes through, in case the key went down before the lock
+            return !(win_locked && key_pressed);
+        case KB_WINLOCK:
+            if (key_pressed) {
+                win_locked = !win_locked;
+                dprintf("win lock %s\r\n", win_locked ? "on" : "off");
+            }
+            return false;
+        case KB_RESET:
+            if (key_pressed) {
+                hold_keycode = keycode;
+                hold_since   = rf_uart_now();
+            } else if (hold_keycode == keycode) {
+                hold_keycode = 0;
+            }
+            return false;
+    }
+
     if (keycode < LNK_24G || keycode > LNK_BT3) {
         return true;
     }
@@ -239,9 +285,23 @@ bool kb_process_record(uint16_t keycode, bool key_pressed)
     return false;
 }
 
-static void pairing_hold_task(void)
+// Fn+Esc, Fn+` and Fn+1..3 held for HOLD_TICKS.
+static void hold_task(void)
 {
-    if (!hold_keycode || (uint16_t)(rf_uart_now() - hold_since) < PAIR_HOLD_TICKS) {
+    if (!hold_keycode) {
+        return;
+    }
+    // Releasing Fn first sends the key's release as its base-layer key, never seen here.
+    if (action_layer == 0) {
+        hold_keycode = 0;
+        return;
+    }
+    if ((uint16_t)(rf_uart_now() - hold_since) < HOLD_TICKS) {
+        return;
+    }
+    if (hold_keycode == KB_RESET) {
+        hold_keycode = 0;
+        factory_reset();
         return;
     }
     uint8_t slot = 0;
@@ -348,7 +408,7 @@ void kb_update()
 {
     encoder_task();
     power_task();
-    pairing_hold_task();
+    hold_task();
     status_task();
     rf_uart_task();
 }

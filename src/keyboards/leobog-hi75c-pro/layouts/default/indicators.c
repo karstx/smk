@@ -69,6 +69,7 @@ static uint8_t  last_led_state;
 static uint8_t  blink_steps;   // effect steps, for the link key's blink
 static uint8_t  link_ind;      // kb_link_indicator()
 static bool     link_lit;      // the link key is on in this blink phase
+static bool     win_locked;    // kb_win_locked()
 static uint8_t  bat_ind;       // kb_battery_indicator()
 static bool     bat_lit;
 static bool     render_dirty;
@@ -231,6 +232,13 @@ static void changed(uint8_t flash)
     flash_steps  = FLASH_STEPS;
     render_dirty = true;
     settings_mark_dirty();
+}
+
+void indicators_factory_reset(void)
+{
+    indicators_apply_defaults();
+    changed(FLASH_ALL);
+    flash_steps = 3 * FLASH_STEPS; // longer than a knob change
 }
 
 void rgb_next_effect(void)
@@ -424,6 +432,11 @@ static void render_frame(void)
                 v[0] = knob_r;
                 v[1] = 0;
                 v[2] = 0;
+            } else if (r == WINLOCK_ROW && c == WINLOCK_COL && win_locked) {
+                // Win lock: the LWin key red
+                v[0] = INDICATOR_LEVEL;
+                v[1] = 0;
+                v[2] = 0;
             } else if (r == LINK_IND_ROW && c == link_col) {
                 // blue for a Bluetooth slot, green for 2.4G; dark between blinks
                 v[0] = 0;
@@ -507,6 +520,11 @@ void indicators_render()
     if (ind != link_ind || lit != link_lit) {
         link_ind     = ind;
         link_lit     = lit;
+        render_dirty = true;
+    }
+
+    if (kb_win_locked() != win_locked) {
+        win_locked   = !win_locked;
         render_dirty = true;
     }
 

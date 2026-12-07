@@ -69,15 +69,15 @@ const uint16_t keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * Del = Insert, End = Home, U/I/O = PrintScreen/ScrollLock/Pause,
      * \\ = next effect, Tab = next colour, Up/Down = backlight brightness, Left/Right = speed.
      * ` = 2.4G and 1-3 = Bluetooth slots: tap to switch slot, hold 3 s to pair (kb.c).
-     * Win lock is not here yet.
+     * LWin = Win lock (the LWin key shows red), Esc held 3 s = factory reset.
      */
     [_FL] = LAYOUT_75(
-        _______,          KC_BRID, KC_BRIU, _______, _______, HI_BRD, HI_BRU, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______,
+        KB_RESET,         KC_BRID, KC_BRIU, _______, _______, HI_BRD, HI_BRU, KC_MPRV, KC_MPLY, KC_MNXT, KC_MUTE, KC_VOLD, KC_VOLU, _______,
         LNK_24G, LNK_BT1, LNK_BT2, LNK_BT3, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, KC_INS,
         HI_COL, _______, _______, _______, _______, _______, _______, KC_PSCR, KC_SCRL, KC_PAUS, _______, _______, _______, HI_FX,  KC_HOME,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,          _______, _______,
         _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______, _______,          HI_BRU, _______,
-        _______, _______, _______,                   _______,                   _______, _______, _______,          HI_SPD, HI_BRD, HI_SPU
+        _______, KB_WINLOCK, _______,                _______,                   _______, _______, _______,          HI_SPD, HI_BRD, HI_SPU
     ),
 };
 

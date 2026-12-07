@@ -161,6 +161,6 @@ link command again.
 | --- | --- |
 | Fn+1 / 2 / 3 | Bluetooth slot (switch on Bluetooth): tap selects, hold 3 s pairs |
 | Fn+` | 2.4G (switch on 2.4G): hold 3 s pairs the dongle |
-| Fn+Esc | hold 3 s: factory reset |
-| Fn+LWin | Win lock |
+| Fn+Esc | hold 3 s: factory reset (SMK: lighting defaults, Bluetooth slot 1, Win lock off; pairings are kept) |
+| Fn+LWin | Win lock (SMK: the LWin key shows red; not saved) |
 | Fn+G | hold 8 s: sends `01 04 03` (purpose unknown) |
