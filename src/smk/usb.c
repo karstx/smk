@@ -1053,7 +1053,7 @@ static void usb_get_descriptor_handler(struct usb_req_setup *req)
 #define APPEND(addr, length)                          \
     do {                                              \
         for (uint16_t _i = 0; _i < (length); _i++) {  \
-            buf[_i] = ((__code uint8_t *)(addr))[_i]; \
+            buf[_i] = ((__code const uint8_t *)(addr))[_i]; \
         }                                             \
         buf += (length);                              \
     } while (0)
