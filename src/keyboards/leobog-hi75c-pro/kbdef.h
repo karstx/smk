@@ -78,8 +78,8 @@
 #define LED_SUBFRAMES_PER_SCAN LED_COLS
 
 // Three-position mode switch, read by the stock firmware in 0x84CF. These are inputs with
-// pull-ups that the switch grounds, so they must never be driven: P7.4 low and P4.5 low are
-// the two radio positions, and both high is presumably wired.
+// pull-ups that the switch grounds, so they must never be driven: P7.4 low is 2.4G, P4.5
+// low is Bluetooth, and both high is wired.
 #define MODE_SW_A_P7_4 _P7_4
 #define MODE_SW_B_P4_5 _P4_5
 #define MODE_SW_A      P7_4
@@ -88,3 +88,39 @@
 // Rotary encoder (quadrature, decoded by the stock firmware in 0x87F4)
 #define ENC_A_P0_5 _P0_5
 #define ENC_B_P0_6 _P0_6
+
+// Radio module on the EUART (TXD P5.5, RXD P5.6), see src/peripherals/rf_uart.
+// P0.2 goes low while a frame goes out; P4.7 is high while the module can take one.
+#define RF_UART_WAKE      P0_2
+#define RF_UART_WAKE_CR   P0CR
+#define RF_UART_WAKE_BIT  _P0_2
+#define RF_UART_READY     P4_7
+#define RF_UART_READY_P4_7 _P4_7
+
+// The board's time base for the radio: one tick per LED subframe, 15 of 400 us plus a
+// ~420 us matrix slot per scan, so about 2340 a second.
+#define RF_UART_TICKS_PER_SEC 2340u
+
+// kb.c: the layouts' indicators_update_step calls it once per LED subframe.
+void kb_subframe_tick(void);
+
+// kb.c: which link key to light and how, for the layout to draw over the effect.
+// Bits 0-1: column on row 1 (0 = `, the 2.4G key; 1-3 = the Bluetooth slots).
+// Bit 2: Bluetooth (else 2.4G). Bits 4-5: LINK_IND_* (0 = nothing to show).
+#define LINK_IND_ROW    1
+#define LINK_IND_SLOW   0x10 // reconnecting
+#define LINK_IND_FAST   0x20 // pairing
+#define LINK_IND_SOLID  0x30 // just connected
+#define LINK_IND_BT     0x04
+#define LINK_IND_PATTERN(v) ((v) & 0x30)
+#define LINK_IND_COL(v)     ((v) & 0x03)
+uint8_t kb_link_indicator(void);
+
+// Board keycodes. Layouts number theirs from KB_SAFE_RANGE.
+enum kb_keycodes {
+    LNK_24G = SAFE_RANGE, // Fn+`: hold 3 s to pair the 2.4G dongle (switch on 2.4G)
+    LNK_BT1,              // Fn+1..3: Bluetooth slot; hold 3 s to pair it (switch on BT)
+    LNK_BT2,
+    LNK_BT3,
+    KB_SAFE_RANGE,
+};

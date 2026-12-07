@@ -31,7 +31,7 @@
 #define FN MO(_FL)
 
 enum ledtest_keycodes {
-    LT_OFF = SAFE_RANGE,
+    LT_OFF = KB_SAFE_RANGE,
     LT_CH0,
     LT_CH1,
     LT_CH2,
