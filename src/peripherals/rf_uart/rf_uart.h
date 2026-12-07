@@ -45,6 +45,9 @@ void rf_uart_set_mode(rf_uart_mode_t mode, uint8_t bt_slot);
 // the selected one).
 void rf_uart_pair(uint8_t slot);
 
+// Battery level (0-100) the module reports to the host.
+void rf_uart_set_battery(uint8_t percent);
+
 void rf_uart_send_report(__xdata report_keyboard_t *report);
 void rf_uart_send_nkro(__xdata report_nkro_t *report);
 void rf_uart_send_extra(__xdata report_extra_t *report);

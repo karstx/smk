@@ -18,6 +18,7 @@
 //     01 06 00 00 00 ck         status request
 //     01 09 type len name.. ck  Bluetooth name (32 bytes; type 0 = BT 5.0, 1 = BT 3.0)
 //     01 0B arg 00 00 ck        sleep (0 while connected, 1 otherwise)
+//     01 0D pct 00 00 ck        battery level for the host, 0-100
 //     01 0E 00 00 00 ck         idle: the keyboard went wired
 //     01 F0 00 00 00 ck         acknowledges a type-03 frame from the module
 //
@@ -33,6 +34,7 @@
 #define CMD_EXTRA  0x03
 #define CMD_STATUS 0x06
 #define CMD_NAME   0x09
+#define CMD_BATTERY 0x0D
 #define CMD_SLEEP  0x0B
 #define CMD_IDLE   0x0E
 #define CMD_ACK03  0xF0
@@ -531,6 +533,11 @@ void rf_uart_set_mode(rf_uart_mode_t new_mode, uint8_t slot)
         send_link(0);
         last_poll = (uint16_t)(rf_uart_now() - POLL_INTERVAL); // ask for status right away
     }
+}
+
+void rf_uart_set_battery(uint8_t percent)
+{
+    send_short(CMD_BATTERY, percent, 0, GAP_DEFAULT);
 }
 
 void rf_uart_pair(uint8_t slot)

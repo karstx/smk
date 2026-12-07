@@ -63,6 +63,8 @@ static uint8_t  last_led_state;
 static uint8_t  blink_steps;   // effect steps, for the link key's blink
 static uint8_t  link_ind;      // kb_link_indicator()
 static bool     link_lit;      // the link key is on in this blink phase
+static uint8_t  bat_ind;       // kb_battery_indicator()
+static bool     bat_lit;
 static bool     render_dirty;
 
 // ---------------------------------------------------------------- PWM
@@ -357,7 +359,7 @@ static void anim_step(void)
 }
 
 // Link key: fast blink while pairing, slow while reconnecting, solid for a moment once
-// connected. Steps are ~38 ms.
+// connected. The battery LED uses the same patterns. Steps are ~38 ms.
 static bool link_key_on(uint8_t ind)
 {
     switch (LINK_IND_PATTERN(ind)) {
@@ -401,7 +403,7 @@ static void render_frame(void)
             if (r == LED_IND_ROW && c == LED_IND_COL) {
                 v[0] = ind_r;
                 v[1] = ind_g;
-                v[2] = 0; // battery: wired only
+                v[2] = bat_lit ? INDICATOR_LEVEL : 0; // battery
             } else if (r == LED_IND_ROW && c == LED_KNOB_FLASH_COL) {
                 v[0] = flash_r;
                 v[1] = flash_g;
@@ -486,6 +488,14 @@ void indicators_render()
     if (ind != link_ind || lit != link_lit) {
         link_ind     = ind;
         link_lit     = lit;
+        render_dirty = true;
+    }
+
+    const uint8_t bind = kb_battery_indicator();
+    const bool    blit = link_key_on(bind);
+    if (bind != bat_ind || blit != bat_lit) {
+        bat_ind      = bind;
+        bat_lit      = blit;
         render_dirty = true;
     }
 
