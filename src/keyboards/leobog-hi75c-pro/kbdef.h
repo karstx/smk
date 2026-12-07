@@ -141,5 +141,15 @@ enum kb_keycodes {
     LNK_BT1,              // Fn+1..3: Bluetooth slot; hold 3 s to pair it (switch on BT)
     LNK_BT2,
     LNK_BT3,
+    KB_WINLOCK,           // Fn+LWin: toggles Win lock (the Win keys do nothing while on)
+    KB_RESET,             // Fn+Esc: hold 3 s for a factory reset
     KB_SAFE_RANGE,
 };
+
+// kb.c: Win lock state, for the layout to show on the LWin key.
+#define WINLOCK_ROW 5
+#define WINLOCK_COL 1
+bool kb_win_locked(void);
+
+// The layout: restore its lighting defaults and show that a factory reset happened.
+void indicators_factory_reset(void);

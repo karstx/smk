@@ -100,6 +100,8 @@ void indicators_init()
     SET_PWM_DUTY(PWM25, PWM_PERD, PWM_PERD);
 }
 
+void indicators_factory_reset(void) {}
+
 void indicators_start()
 {
     indicators_pwm_enable();
