@@ -33,6 +33,8 @@ keyboards += {
         'options' : {
             'vendor_id' : '0x258a',
             'product_id' : '0x010c',
+            'manufacturer' : 'Leobog',
+            'product' : 'Hi75C Pro',
             'wireless' : 'rf_uart',
             'led_rows' : '6',
             'led_cols' : '15',
