@@ -1,6 +1,7 @@
 #include "rf_uart.h"
 #include "kbdef.h"
 #include "debug.h"
+#include "delay.h"
 #include <string.h>
 
 // Recovered from the stock firmware (docs/keyboards/leobog-hi75c-pro.md has the details):
@@ -18,6 +19,7 @@
 //     01 06 00 00 00 ck         status request
 //     01 09 type len name.. ck  Bluetooth name (32 bytes; type 0 = BT 5.0, 1 = BT 3.0)
 //     01 0B arg 00 00 ck        sleep (0 while connected, 1 otherwise)
+//     01 0C 08 07 00 ck         sent before 0B 00 when sleeping while connected
 //     01 0D pct 00 00 ck        battery level for the host, 0-100
 //     01 0E 00 00 00 ck         idle: the keyboard went wired
 //     01 F0 00 00 00 ck         acknowledges a type-03 frame from the module
@@ -36,6 +38,7 @@
 #define CMD_NAME   0x09
 #define CMD_BATTERY 0x0D
 #define CMD_SLEEP  0x0B
+#define CMD_PRESLEEP 0x0C
 #define CMD_IDLE   0x0E
 #define CMD_ACK03  0xF0
 
@@ -487,6 +490,63 @@ void rf_uart_send_extra(__xdata report_extra_t *report)
 }
 
 // ---- control
+
+// ---- sleep: with the scan tick paused, so frames go out polled, timed by delays
+
+#define READY_WAIT_STEPS 500 // x 100 us
+
+static void send_polled(uint8_t cmd, uint8_t a, uint8_t b)
+{
+    uint8_t f[6];
+    f[0] = 0x01;
+    f[1] = cmd;
+    f[2] = a;
+    f[3] = b;
+    f[4] = 0;
+    f[5] = (uint8_t)(0x55 - (uint8_t)(f[0] + f[1] + f[2] + f[3] + f[4]));
+
+    for (uint16_t i = 0; !RF_UART_READY && i < READY_WAIT_STEPS; i++) {
+        delay_us(100);
+    }
+    WAKE_ASSERT();
+    for (uint8_t i = 0; i < sizeof(f); i++) {
+        TI   = 0;
+        SBUF = f[i];
+        for (uint16_t t = 0; !TI && t < 1000; t++) {
+        }
+    }
+    TI = 0;
+    WAKE_RELEASE();
+}
+
+void rf_uart_sleep(bool connected)
+{
+    IEN1 &= (uint8_t)~_ES0; // the ISR must not take TI from under send_polled
+    txq_head = txq_tail = 0;
+    tx_busy             = 0;
+    WAKE_RELEASE();
+
+    // As stock (0x7D51): 200 ms, then the sleep command with 20 ms around each frame.
+    delay_ms(200);
+    if (connected) {
+        send_polled(CMD_PRESLEEP, 0x08, 0x07);
+        delay_ms(20);
+    }
+    send_polled(CMD_SLEEP, connected ? 0 : 1, 0);
+    delay_ms(20);
+
+    SCON &= (uint8_t)~_REN;
+}
+
+void rf_uart_wake(void)
+{
+    rf_uart_init();
+
+    // As stock after wake: WAKE low for 20 ms rouses the module.
+    WAKE_ASSERT();
+    delay_ms(20);
+    WAKE_RELEASE();
+}
 
 void rf_uart_init(void)
 {

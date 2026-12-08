@@ -7,3 +7,6 @@ void encoder_sample(void);
 
 // Main-loop side: turns queued detents into Volume Up / Volume Down taps.
 void encoder_task(void);
+
+// Forget the last state: after sleep, when the pins were driven low.
+void encoder_resync(void);

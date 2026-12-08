@@ -45,6 +45,11 @@ void rf_uart_set_mode(rf_uart_mode_t mode, uint8_t bt_slot);
 // the selected one).
 void rf_uart_pair(uint8_t slot);
 
+// Sleep: tell the module (with the scan tick already paused) and stop the UART; after
+// waking, restart the UART and rouse the module. Then select the mode again.
+void rf_uart_sleep(bool connected);
+void rf_uart_wake(void);
+
 // Battery level (0-100) the module reports to the host.
 void rf_uart_set_battery(uint8_t percent);
 

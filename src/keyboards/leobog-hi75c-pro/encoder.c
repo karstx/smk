@@ -24,6 +24,11 @@ static uint8_t         enc_hist;
 static bool            enc_ready;
 static volatile int8_t enc_steps; // > 0 clockwise, < 0 counter-clockwise
 
+void encoder_resync(void)
+{
+    enc_ready = false;
+}
+
 void encoder_sample(void)
 {
     const uint8_t s = ENC_READ();
