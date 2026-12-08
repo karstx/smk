@@ -15,7 +15,7 @@ static const __code uint8_t request_magic[BOOT_REQUEST_LEN] = BOOT_REQUEST_MAGIC
 
 uint8_t boot_flash_byte(uint16_t addr)
 {
-    return *(__code uint8_t *)addr;
+    return *(__code const uint8_t *)addr;
 }
 
 bool boot_app_enabled(void)
