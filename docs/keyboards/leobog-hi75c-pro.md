@@ -102,6 +102,16 @@ channel CON `0x01`, group CON `0x89`, PWM0 interrupt enabled (`IEN1 |= 0x02`). A
 
 The stock reset init is at `0xA81B` (`PxCR`/`PxPCR`/`Px` values) and the sleep parking routine is at `0x006E`.
 
+### Sleep
+
+Stock radio sleep (`0x7D51`), which SMK follows (`user_sleep.c`):
+1. Radio sleep frames (`01 0C 08 07`, then `01 0B 00` while connected, `01 0B 01` otherwise), with 200 ms before and 20 ms around them.
+2. UART off.
+3. Park (`0x006E`): the 15 key columns and P4.6 are driven low; the rows (P7.0-P7.3, P5.3, P5.4) stay inputs with pull-ups. P0.0, P0.1, the encoder (P0.5/P0.6), the mode switch (P7.4, P4.5) and CHRG (P7.7) are driven low with their pull-ups off; P0.7 high, P7.6 low.
+4. INT4 armed on the rows: `IENC = 0xF3`, `EXF0 = 0x40`. Then power-down.
+
+On wake, stock drives P0.2 low for 20 ms to rouse the module. While connected, stock sleeps after `0x0321` x 30 s, and only when that is non-zero. Nothing in the firmware writes it directly, so by default it never sleeps while connected; presumably the vendor app sets it. When not connected, stock sleeps after 10-60 s (`0x0C30` x 10 s), depending on the state. SMK sleeps only on battery in a radio position and never while connected, after SMK's default timeout (21000 LED frames, ~2 min 50 s here).
+
 ### Interrupt vectors in use
 
 Timer2 `0xA49E`, INT4 `0xEF69`, INT3 `0xEF6F`, INT2 `0xEF75`, USB `0xAC83`, PWM0 `0x6E45` (LED + matrix

@@ -215,6 +215,24 @@ static bool link_key_applies(uint16_t keycode)
     return keycode == LNK_24G ? conn_mode == RF_UART_24G : conn_mode == RF_UART_BT;
 }
 
+bool kb_sleep_allowed(void)
+{
+    return (conn_mode == RF_UART_24G || conn_mode == RF_UART_BT) && !usb_power && last_state != RF_STATE_CONNECTED;
+}
+
+bool kb_rf_connected(void)
+{
+    return last_state == RF_STATE_CONNECTED;
+}
+
+void kb_wake_resume(void)
+{
+    encoder_resync();
+    usb_power_n = charging_n = 0;
+    apply_conn_mode(conn_mode);
+    rf_uart_status.fresh = false;
+}
+
 bool kb_win_locked(void)
 {
     return win_locked;

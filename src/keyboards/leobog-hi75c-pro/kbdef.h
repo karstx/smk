@@ -105,6 +105,12 @@
 // ~420 us matrix slot per scan, so about 2370 a second.
 #define RF_UART_TICKS_PER_SEC 2370u
 
+// Sleep (src/smk/sleep.c, its default timeout: ~2 min 50 s here): only on battery in a radio
+// position, and like stock, never while connected.
+bool kb_sleep_allowed(void);
+bool kb_rf_connected(void);
+void kb_wake_resume(void); // after waking: select the mode again
+
 // kb.c: the layouts' indicators_update_step calls it once per LED subframe.
 void kb_subframe_tick(void);
 
