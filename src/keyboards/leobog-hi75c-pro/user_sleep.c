@@ -53,7 +53,7 @@ static void park_pins(void)
     P4 &= (uint8_t)~_P4_5;
     P4CR |= (uint8_t)_P4_5;
 
-    P0_7 = 1;
+    P0_7      = 1;
     POWER_CTL = 0;
 }
 

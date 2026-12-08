@@ -20,7 +20,7 @@ void flash_read_into(flash_window_t window, uint16_t addr, __xdata uint8_t *dst,
         FLASHCON = FLASHCON_FOR(window);
         for (uint8_t i = 0; i < len; i++) {
             __code const uint8_t *p = (__code const uint8_t *)(addr + i);
-            dst[i]            = *p;
+            dst[i]                  = *p;
         }
         FLASHCON = 0;
     }

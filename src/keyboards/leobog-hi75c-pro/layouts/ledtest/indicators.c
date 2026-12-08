@@ -28,8 +28,8 @@ extern uint8_t matrix[MATRIX_COLS]; // matrix.c: bit r of matrix[c] set while (r
 
 static uint8_t led_fb[LEDTEST_COLS][LED_ROWS][3];
 
-static uint8_t          led_col;
-static uint8_t          slot_idx;
+static uint8_t led_col;
+static uint8_t slot_idx;
 
 // The matrix positions with no key (row, col): the knob and indicator LEDs must hang off these.
 static const __code uint8_t free_slots[LEDTEST_SLOT_COUNT][2] = {

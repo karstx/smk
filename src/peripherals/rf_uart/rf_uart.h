@@ -59,11 +59,11 @@ void rf_uart_send_extra(__xdata report_extra_t *report);
 
 // What the last status frame said, for indicators.
 typedef struct {
-    uint8_t  link;     // link the module is on (RF_LINK_24G, 1..3, or 0x0A when idle)
-    uint8_t  state;    // RF_STATE_*
-    uint8_t  led;      // host LED state: bit 0 Num, 1 Caps, 2 Scroll
-    uint16_t battery;  // raw battery reading from the module
-    bool     fresh;    // set on every status frame, cleared by the reader
+    uint8_t  link;    // link the module is on (RF_LINK_24G, 1..3, or 0x0A when idle)
+    uint8_t  state;   // RF_STATE_*
+    uint8_t  led;     // host LED state: bit 0 Num, 1 Caps, 2 Scroll
+    uint16_t battery; // raw battery reading from the module
+    bool     fresh;   // set on every status frame, cleared by the reader
 } rf_uart_status_t;
 
 extern volatile rf_uart_status_t rf_uart_status;

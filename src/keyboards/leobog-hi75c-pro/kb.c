@@ -44,7 +44,7 @@ static uint8_t  last_state;
 
 #define BATTERY_RAW_EMPTY 715 // percent = (raw - 715) * 10 / 22, so 100 % at 935
 #define BATTERY_RAW_DIV   22
-#define BATTERY_LOW       10  // percent, the stock low warning (raw < 737)
+#define BATTERY_LOW       10 // percent, the stock low warning (raw < 737)
 #define BATTERY_UNKNOWN   0xFF
 
 // Status frames between 1 % steps, by tens of percent the reading is away.
@@ -56,7 +56,7 @@ static uint8_t  usb_power_n;
 static uint8_t  charging_n;
 static uint16_t power_sampled_at;
 
-static uint8_t battery_pct = BATTERY_UNKNOWN;
+static uint8_t battery_pct  = BATTERY_UNKNOWN;
 static uint8_t battery_sent = BATTERY_UNKNOWN;
 static uint8_t battery_wait;
 
@@ -332,10 +332,10 @@ static void hold_task(void)
     }
     dprintf("rf: pairing\r\n");
     rf_uart_pair(slot); // straight to pairing, as stock: no plain link command first
-    last_state = RF_STATE_IDLE;
+    last_state        = RF_STATE_IDLE;
     pair_requested    = true;
     pair_requested_at = rf_uart_now();
-    hold_keycode = 0; // the release that follows does nothing
+    hold_keycode      = 0; // the release that follows does nothing
 }
 
 // In a radio position the module's status carries the host's LED state.

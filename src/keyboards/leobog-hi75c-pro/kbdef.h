@@ -68,8 +68,8 @@
 // (5, 4): R = Caps Lock, G = Scroll Lock, B = battery (all blue LEDs)
 // (5, 6): R = knob blue, G = knob green, B = knob red
 // (5, 7): R = knob purple
-#define LED_IND_ROW       5
-#define LED_IND_COL       4
+#define LED_IND_ROW        5
+#define LED_IND_COL        4
 #define LED_KNOB_FLASH_COL 6
 #define LED_KNOB_MAIN_COL  7
 
@@ -95,10 +95,10 @@
 
 // Radio module on the EUART (TXD P5.5, RXD P5.6), see src/peripherals/rf_uart.
 // P0.2 goes low while a frame goes out; P4.7 is high while the module can take one.
-#define RF_UART_WAKE      P0_2
-#define RF_UART_WAKE_CR   P0CR
-#define RF_UART_WAKE_BIT  _P0_2
-#define RF_UART_READY     P4_7
+#define RF_UART_WAKE       P0_2
+#define RF_UART_WAKE_CR    P0CR
+#define RF_UART_WAKE_BIT   _P0_2
+#define RF_UART_READY      P4_7
 #define RF_UART_READY_P4_7 _P4_7
 
 // The board's time base for the radio: one tick per LED subframe, 19 of 400 us plus a
@@ -117,11 +117,11 @@ void kb_subframe_tick(void);
 // kb.c: which link key to light and how, for the layout to draw over the effect.
 // Bits 0-1: column on row 1 (0 = `, the 2.4G key; 1-3 = the Bluetooth slots).
 // Bit 2: Bluetooth (else 2.4G). Bits 4-5: LINK_IND_* (0 = nothing to show).
-#define LINK_IND_ROW    1
-#define LINK_IND_SLOW   0x10 // reconnecting
-#define LINK_IND_FAST   0x20 // pairing
-#define LINK_IND_SOLID  0x30 // just connected
-#define LINK_IND_BT     0x04
+#define LINK_IND_ROW        1
+#define LINK_IND_SLOW       0x10 // reconnecting
+#define LINK_IND_FAST       0x20 // pairing
+#define LINK_IND_SOLID      0x30 // just connected
+#define LINK_IND_BT         0x04
 #define LINK_IND_PATTERN(v) ((v) & 0x30)
 #define LINK_IND_COL(v)     ((v) & 0x03)
 uint8_t kb_link_indicator(void);
@@ -147,8 +147,8 @@ enum kb_keycodes {
     LNK_BT1,              // Fn+1..3: Bluetooth slot; hold 3 s to pair it (switch on BT)
     LNK_BT2,
     LNK_BT3,
-    KB_WINLOCK,           // Fn+LWin: toggles Win lock (the Win keys do nothing while on)
-    KB_RESET,             // Fn+Esc: hold 3 s for a factory reset
+    KB_WINLOCK, // Fn+LWin: toggles Win lock (the Win keys do nothing while on)
+    KB_RESET,   // Fn+Esc: hold 3 s for a factory reset
     KB_SAFE_RANGE,
 };
 
