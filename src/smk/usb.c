@@ -1050,12 +1050,12 @@ static void usb_get_descriptor_handler(struct usb_req_setup *req)
     uint8_t               index = req->wValue & 0xff;
     usb_descriptor_set_c *set   = &usb_descriptor_set;
 
-#define APPEND(addr, length)                          \
-    do {                                              \
-        for (uint16_t _i = 0; _i < (length); _i++) {  \
+#define APPEND(addr, length)                                \
+    do {                                                    \
+        for (uint16_t _i = 0; _i < (length); _i++) {        \
             buf[_i] = ((__code const uint8_t *)(addr))[_i]; \
-        }                                             \
-        buf += (length);                              \
+        }                                                   \
+        buf += (length);                                    \
     } while (0)
 
 #define APPEND_DESC(desc) APPEND(desc, (desc)->bLength)

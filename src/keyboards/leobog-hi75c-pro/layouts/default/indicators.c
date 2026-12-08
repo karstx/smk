@@ -43,9 +43,9 @@ _Static_assert(LED_GEOMETRY_ROWS == LED_ROWS && LED_GEOMETRY_COLS == LED_COLS, "
 #define FLASH_STEPS 10
 
 // Bits of flash_mask: which rail of the (5, 6) slot to light.
-#define FLASH_BLUE  0x01 // R rail: effect changed
-#define FLASH_GREEN 0x02 // G rail: brightness changed
-#define FLASH_RED   0x04 // B rail: speed changed
+#define FLASH_BLUE  0x01                                   // R rail: effect changed
+#define FLASH_GREEN 0x02                                   // G rail: brightness changed
+#define FLASH_RED   0x04                                   // B rail: speed changed
 #define FLASH_ALL   (FLASH_BLUE | FLASH_GREEN | FLASH_RED) // colour changed
 
 // This board has no underglow, so the saved underglow effect holds the knob light:
@@ -95,7 +95,7 @@ static uint16_t rng = 0xACE1u;
 
 static uint16_t slow_phase; // breathing and colour cycle: half the rainbows' rate
 
-static uint8_t          led_col;       // ISR: the column lit this subframe
+static uint8_t          led_col;        // ISR: the column lit this subframe
 static volatile uint8_t anim_subframes; // ISR counts, the main loop drains
 
 static uint16_t anim_acc;
@@ -103,11 +103,11 @@ static uint8_t  led_phase;
 static uint8_t  flash_steps;
 static uint8_t  flash_mask;
 static uint8_t  last_led_state;
-static uint8_t  blink_steps;   // effect steps, for the link key's blink
-static uint8_t  link_ind;      // kb_link_indicator()
-static bool     link_lit;      // the link key is on in this blink phase
-static bool     win_locked;    // kb_win_locked()
-static uint8_t  bat_ind;       // kb_battery_indicator()
+static uint8_t  blink_steps; // effect steps, for the link key's blink
+static uint8_t  link_ind;    // kb_link_indicator()
+static bool     link_lit;    // the link key is on in this blink phase
+static bool     win_locked;  // kb_win_locked()
+static uint8_t  bat_ind;     // kb_battery_indicator()
 static bool     bat_lit;
 static bool     render_dirty;
 

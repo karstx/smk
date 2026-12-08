@@ -31,16 +31,16 @@
 #define FRAME_START 0x01
 #define CK_BASE     0x55
 
-#define CMD_LINK   0x01
-#define CMD_KBD    0x02
-#define CMD_EXTRA  0x03
-#define CMD_STATUS 0x06
-#define CMD_NAME   0x09
-#define CMD_BATTERY 0x0D
-#define CMD_SLEEP  0x0B
+#define CMD_LINK     0x01
+#define CMD_KBD      0x02
+#define CMD_EXTRA    0x03
+#define CMD_STATUS   0x06
+#define CMD_NAME     0x09
+#define CMD_BATTERY  0x0D
+#define CMD_SLEEP    0x0B
 #define CMD_PRESLEEP 0x0C
-#define CMD_IDLE   0x0E
-#define CMD_ACK03  0xF0
+#define CMD_IDLE     0x0E
+#define CMD_ACK03    0xF0
 
 #define LEN_SHORT 6
 #define LEN_KBD   30
@@ -48,21 +48,21 @@
 #define LEN_NAME  32
 #define FRAME_MAX 32
 
-#define RX_MAX       23
-#define RX_GAP       2 // ticks (~0.9 ms) of silence end a frame; bytes come every ~38 us
-#define RX_STATUS    0x02
-#define RX_REQUEST   0x03
-#define LINK_IDLE    0x0A // what the module reports as its link once told CMD_IDLE
+#define RX_MAX     23
+#define RX_GAP     2 // ticks (~0.9 ms) of silence end a frame; bytes come every ~38 us
+#define RX_STATUS  0x02
+#define RX_REQUEST 0x03
+#define LINK_IDLE  0x0A // what the module reports as its link once told CMD_IDLE
 
 #define TXQ_LEN 8
 
-#define TICKS_MS(ms)    ((uint16_t)((uint32_t)(ms) * RF_UART_TICKS_PER_SEC / 1000u) + 1u)
-#define POLL_INTERVAL   TICKS_MS(1000)
-#define TX_TIMEOUT      TICKS_MS(50)
-#define LINK_SETTLE     TICKS_MS(2000) // status still showing the old link is ignored this long
-#define GAP_DEFAULT     TICKS_MS(1)  // after every frame, as the stock loop spaces them
-#define GAP_COMMAND     TICKS_MS(20) // after a link/name/idle command, as stock waits
-#define BLANK_PAIRS     3
+#define TICKS_MS(ms)  ((uint16_t)((uint32_t)(ms) * RF_UART_TICKS_PER_SEC / 1000u) + 1u)
+#define POLL_INTERVAL TICKS_MS(1000)
+#define TX_TIMEOUT    TICKS_MS(50)
+#define LINK_SETTLE   TICKS_MS(2000) // status still showing the old link is ignored this long
+#define GAP_DEFAULT   TICKS_MS(1)    // after every frame, as the stock loop spaces them
+#define GAP_COMMAND   TICKS_MS(20)   // after a link/name/idle command, as stock waits
+#define BLANK_PAIRS   3
 
 // The module advertises each slot twice, as a Bluetooth LE device (the "5.0" name) and a
 // classic one (the "3.0" name), each with its own address. It keeps one name of each,
@@ -83,11 +83,11 @@ volatile rf_uart_status_t rf_uart_status;
 
 static volatile uint16_t ticks;
 
-static __xdata uint8_t   tx_buf[FRAME_MAX];
-static volatile uint8_t  tx_len;
-static volatile uint8_t  tx_idx;
-static volatile __bit    tx_busy;
-static volatile uint8_t  tx_quiet; // ticks since the last frame left, saturating
+static __xdata uint8_t  tx_buf[FRAME_MAX];
+static volatile uint8_t tx_len;
+static volatile uint8_t tx_idx;
+static volatile __bit   tx_busy;
+static volatile uint8_t tx_quiet; // ticks since the last frame left, saturating
 
 static __xdata volatile uint8_t rx_buf[RX_MAX];
 static volatile uint8_t         rx_idx;
@@ -117,17 +117,17 @@ static uint8_t         blank_pending;
 static uint16_t consumer_usage;
 static uint8_t  system_bits;
 
-#define WAKE_ASSERT()                              \
-    do {                                           \
-        RF_UART_WAKE = 0;                          \
-        RF_UART_WAKE_CR |= RF_UART_WAKE_BIT;       \
-        RF_UART_WAKE = 0;                          \
+#define WAKE_ASSERT()                        \
+    do {                                     \
+        RF_UART_WAKE = 0;                    \
+        RF_UART_WAKE_CR |= RF_UART_WAKE_BIT; \
+        RF_UART_WAKE = 0;                    \
     } while (0)
 
-#define WAKE_RELEASE()                             \
-    do {                                           \
+#define WAKE_RELEASE()                                 \
+    do {                                               \
         RF_UART_WAKE_CR &= (uint8_t)~RF_UART_WAKE_BIT; \
-        RF_UART_WAKE = 1;                          \
+        RF_UART_WAKE = 1;                              \
     } while (0)
 
 // Self-contained, so nothing it touches shares SDCC's overlay with the main loop. It runs
@@ -137,7 +137,7 @@ static uint8_t  system_bits;
 void rf_uart_interrupt_handler(void) __interrupt(_INT_EUART0)
 {
     if (RI) {
-        RI = 0;
+        RI              = 0;
         const uint8_t c = SBUF;
         if (rx_idx < RX_MAX) {
             rx_buf[rx_idx++] = c;
@@ -330,9 +330,7 @@ static void handle_status(const __xdata uint8_t *rx)
     rf_uart_status.battery = (uint16_t)rx[6] | ((uint16_t)rx[7] << 8);
     rf_uart_status.fresh   = true;
 
-    dprintf_if(prev_link != rx[4] || prev_state != rx[5] || prev_led != rx[3],
-               "rf: status link %02x state %d led %02x bat %u\r\n", rx[4], rx[5], rx[3],
-               rf_uart_status.battery);
+    dprintf_if((prev_link ^ rx[4]) | (prev_state ^ rx[5]) | (prev_led ^ rx[3]), "rf: status link %02x state %d led %02x bat %u\r\n", rx[4], rx[5], rx[3], rf_uart_status.battery);
 
     // As the stock firmware does: whenever the module is on another link, or idle, it is
     // sent back to the one the switch and the last link key chose.
