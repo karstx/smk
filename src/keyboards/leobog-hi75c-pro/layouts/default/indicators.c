@@ -19,6 +19,7 @@
 #include "led_effect.h"
 #include "user_matrix.h"
 #include "rgb.h"
+#include "user_led.h"
 #include <string.h>
 
 #include LED_GEOMETRY_HEADER
@@ -56,7 +57,10 @@ static uint8_t led_fb[LED_COLS][LED_ROWS][3];
 _Static_assert(LED_BOOST_SUBFRAMES == 4, "boost_col lists four subframes");
 static const __code uint8_t boost_col[LED_BOOST_SUBFRAMES] = {LED_IND_COL, LED_KNOB_FLASH_COL, LED_IND_COL, LED_KNOB_FLASH_COL};
 static uint8_t              boost_fb[2][LED_ROWS][3]; // rows 0-4 stay dark
-static uint8_t              heat[LED_COLS][LED_ROWS]; // reactive: 255 on press, fading to 0; twinkle: age
+// reactive, cross, rain: 255 when lit, fading to 0; twinkle: age; heatmap: warmth
+static uint8_t heat[LED_COLS][LED_ROWS];
+static uint8_t hue[LED_COLS][LED_ROWS]; // reactive rainbow: each key's colour
+static uint8_t next_hue;
 
 // Ripple: rings spreading from pressed keys. Distances are in 1/16 key, and a ring is
 // done once its radius reaches RIPPLE_END (the slot is then free).
@@ -67,11 +71,22 @@ static uint8_t              heat[LED_COLS][LED_ROWS]; // reactive: 255 on press,
 static uint8_t  ripple_col[RIPPLES];
 static uint8_t  ripple_row[RIPPLES];
 static uint16_t ripple_radius[RIPPLES];
-static uint8_t  ripple_prev[LED_COLS]; // matrix at the last render, for new presses
+static uint8_t  key_prev[LED_COLS]; // matrix at the last render, for new presses
 
 // Twinkle: about this many keys lit at any time, whatever the speed.
 #define TWINKLE_DENSITY 12
 static uint16_t twinkle_acc;
+
+// Rain: a drop's position in 1/16 row, or no drop. Spawned like twinkles, so about
+// RAIN_DENSITY * 6 / 16 drops fall at once, whatever the speed.
+#define RAIN_NONE    0xFF
+#define RAIN_DENSITY 10
+static uint8_t  rain_pos[LED_COLS];
+static uint16_t rain_acc;
+
+// Heatmap: warmth added per press, and one unit lost every 16 / speed steps.
+#define HEAT_PER_PRESS 40
+static uint8_t  heat_cool;
 static uint16_t rng = 0xACE1u;
 
 static uint16_t slow_phase; // breathing and colour cycle: half the rainbows' rate
@@ -251,7 +266,10 @@ static void effect_reset(void)
     for (uint8_t i = 0; i < RIPPLES; i++) {
         ripple_radius[i] = RIPPLE_END;
     }
+    memset(rain_pos, RAIN_NONE, sizeof(rain_pos));
     twinkle_acc = 0;
+    rain_acc    = 0;
+    heat_cool   = 0;
 }
 
 static void changed(uint8_t flash)
@@ -487,7 +505,50 @@ static void anim_step(void)
         }
     }
 
-    if (user_settings.led_effect == HI_FX_REACTIVE) {
+    if (user_settings.led_effect == HI_FX_RAIN) {
+        // short trails behind the drops: a lit key fades in about two rows' time
+        const uint8_t fade = (uint8_t)(speed << 3);
+        for (uint8_t c = 0; c < LED_COLS; c++) {
+            for (uint8_t r = 0; r < LED_ROWS; r++) {
+                heat[c][r] = (heat[c][r] > fade) ? (uint8_t)(heat[c][r] - fade) : 0;
+            }
+            if (rain_pos[c] != RAIN_NONE) {
+                const uint8_t pos = (uint8_t)(rain_pos[c] + speed);
+                if ((pos >> 4) >= LED_ROWS) {
+                    rain_pos[c] = RAIN_NONE;
+                } else {
+                    rain_pos[c]       = pos;
+                    heat[c][pos >> 4] = 255;
+                }
+            }
+        }
+        // a drop falls for 96 / speed steps: start speed * DENSITY / 256 a step
+        rain_acc += (uint16_t)speed * RAIN_DENSITY;
+        while (rain_acc >= 256) {
+            rain_acc -= 256;
+            const uint8_t c = (uint8_t)(rand8() % LED_COLS);
+            if (rain_pos[c] == RAIN_NONE) {
+                rain_pos[c] = 0;
+                heat[c][0]  = 255;
+            }
+        }
+    }
+
+    if (user_settings.led_effect == HI_FX_HEATMAP) {
+        heat_cool += speed;
+        if (heat_cool >= 16) {
+            heat_cool -= 16;
+            for (uint8_t c = 0; c < LED_COLS; c++) {
+                for (uint8_t r = 0; r < LED_ROWS; r++) {
+                    if (heat[c][r]) {
+                        heat[c][r]--;
+                    }
+                }
+            }
+        }
+    }
+
+    if (user_settings.led_effect == HI_FX_REACTIVE || user_settings.led_effect == HI_FX_REACTIVE_RAINBOW || user_settings.led_effect == HI_FX_CROSS) {
         const uint8_t fade = (uint8_t)(user_settings.led_speed << 2);
         for (uint8_t c = 0; c < LED_COLS; c++) {
             for (uint8_t r = 0; r < LED_ROWS; r++) {
@@ -518,6 +579,91 @@ static bool link_key_on(uint8_t ind)
     }
 }
 
+// Per-frame inputs to effect_pixel(). Static, like row_max/col_max: with --stack-auto,
+// locals sit on the 8051's small internal stack.
+static uint8_t base[3];           // the chosen colour at the chosen brightness
+static uint8_t whole[3];          // breathing, colour cycle: every key's colour
+static uint8_t row_max[LED_ROWS]; // cross: the brightest key in each row
+static uint8_t col_max[LED_COLS]; // and in each column
+static uint8_t pix[3];            // effect_pixel()'s result
+
+// One key's effect colour, into pix.
+static void effect_pixel(uint8_t c, uint8_t r)
+{
+    const uint8_t fx    = user_settings.led_effect;
+    uint8_t       level = 0;
+    bool          own   = false; // pix holds the colour `level` scales, not base
+
+    switch (fx) {
+        case HI_FX_RADIAL:
+        case HI_FX_HORIZONTAL:
+        case HI_FX_VERTICAL:
+            led_effect_rgb((led_effect_t)fx, r, c, led_phase, user_settings.led_brightness, pix);
+            return;
+        case HI_FX_SOLID:
+            level = 255;
+            break;
+        case HI_FX_BREATHING:
+        case HI_FX_CYCLE:
+            pix[0] = whole[0];
+            pix[1] = whole[1];
+            pix[2] = whole[2];
+            return;
+        case HI_FX_REACTIVE:
+            level = heat[c][r];
+            break;
+        case HI_FX_RIPPLE:
+            level = ripple_level(c, r);
+            break;
+        case HI_FX_TWINKLE:
+            level = heat[c][r] ? wave(heat[c][r]) : 0;
+            break;
+        case HI_FX_CROSS:
+            level = (row_max[r] > col_max[c]) ? row_max[r] : col_max[c];
+            break;
+        case HI_FX_RAIN:
+            level = scale(heat[c][r], heat[c][r]); // the trail's dim end lingers
+            break;
+        case HI_FX_GRADIENT:
+            // a diagonal rainbow, red at the top left
+            led_color_wheel((uint8_t)((user_led_axis_x(c) * 3u + user_led_axis_y(r)) >> 2), pix);
+            level = user_settings.led_brightness;
+            own   = true;
+            break;
+        case HI_FX_HEATMAP:
+            if (heat[c][r]) {
+                // blue (85) through cyan, green and yellow to red (255)
+                led_color_wheel((uint8_t)(85 + scale(heat[c][r], 171)), pix);
+                level = user_settings.led_brightness;
+                own   = true;
+            }
+            break;
+        case HI_FX_REACTIVE_RAINBOW:
+            level = heat[c][r];
+            if (level) {
+                led_color_wheel(hue[c][r], pix);
+                pix[0] = scale(pix[0], user_settings.led_brightness);
+                pix[1] = scale(pix[1], user_settings.led_brightness);
+                pix[2] = scale(pix[2], user_settings.led_brightness);
+                own    = true;
+            }
+            break;
+        default:
+            break;
+    }
+    if (!own) {
+        pix[0] = base[0];
+        pix[1] = base[1];
+        pix[2] = base[2];
+        if (level == 255) {
+            return; // solid: exact
+        }
+    }
+    pix[0] = scale(pix[0], level);
+    pix[1] = scale(pix[1], level);
+    pix[2] = scale(pix[2], level);
+}
+
 // Each LED's final value is computed first and stored once: the ISR reads led_fb at any
 // moment, so a slot must never pass through an intermediate value on its way there (an
 // indicator slot briefly holding an effect colour shows up as flicker).
@@ -526,11 +672,9 @@ static void render_frame(void)
     const uint8_t fx  = user_settings.led_effect;
     const uint8_t bri = user_settings.led_brightness;
 
-    uint8_t base[3];
     base_color(base);
 
     // the effects that light the whole board alike
-    uint8_t whole[3];
     if (fx == HI_FX_BREATHING) {
         const uint8_t level = wave((uint8_t)(slow_phase >> 1));
         whole[0]            = scale(base[0], level);
@@ -541,6 +685,24 @@ static void render_frame(void)
         whole[0] = scale(whole[0], bri);
         whole[1] = scale(whole[1], bri);
         whole[2] = scale(whole[2], bri);
+    }
+
+    // cross: the brightest key in each row and in each column
+    if (fx == HI_FX_CROSS) {
+        memset(row_max, 0, sizeof(row_max));
+        for (uint8_t c = 0; c < LED_COLS; c++) {
+            uint8_t m = 0;
+            for (uint8_t r = 0; r < LED_ROWS; r++) {
+                const uint8_t h = heat[c][r];
+                if (h > m) {
+                    m = h;
+                }
+                if (h > row_max[r]) {
+                    row_max[r] = h;
+                }
+            }
+            col_max[c] = m;
+        }
     }
 
     // The keyless slots on row 5 carry single-colour LEDs that no effect touches.
@@ -581,48 +743,10 @@ static void render_frame(void)
                 v[1] = (link_lit && !link_bt) ? INDICATOR_LEVEL : 0;
                 v[2] = (link_lit && link_bt) ? INDICATOR_LEVEL : 0;
             } else {
-                switch (fx) {
-                    case HI_FX_RADIAL:
-                    case HI_FX_HORIZONTAL:
-                    case HI_FX_VERTICAL:
-                        led_effect_rgb((led_effect_t)fx, r, c, led_phase, bri, v);
-                        break;
-                    case HI_FX_SOLID:
-                        v[0] = base[0];
-                        v[1] = base[1];
-                        v[2] = base[2];
-                        break;
-                    case HI_FX_REACTIVE: {
-                        const uint8_t h = heat[c][r];
-                        v[0]            = scale(base[0], h);
-                        v[1]            = scale(base[1], h);
-                        v[2]            = scale(base[2], h);
-                        break;
-                    }
-                    case HI_FX_BREATHING:
-                    case HI_FX_CYCLE:
-                        v[0] = whole[0];
-                        v[1] = whole[1];
-                        v[2] = whole[2];
-                        break;
-                    case HI_FX_RIPPLE: {
-                        const uint8_t level = ripple_level(c, r);
-                        v[0]                = scale(base[0], level);
-                        v[1]                = scale(base[1], level);
-                        v[2]                = scale(base[2], level);
-                        break;
-                    }
-                    case HI_FX_TWINKLE: {
-                        const uint8_t level = heat[c][r] ? wave(heat[c][r]) : 0;
-                        v[0]                = scale(base[0], level);
-                        v[1]                = scale(base[1], level);
-                        v[2]                = scale(base[2], level);
-                        break;
-                    }
-                    default:
-                        v[0] = v[1] = v[2] = 0;
-                        break;
-                }
+                effect_pixel(c, r);
+                v[0] = pix[0];
+                v[1] = pix[1];
+                v[2] = pix[2];
             }
 
             __xdata uint8_t *px = led_fb[c][r];
@@ -658,23 +782,33 @@ void indicators_render()
         }
     }
 
-    // new presses start ripples; tracked in every effect, so switching to Ripple
-    // with a key held does not start one
+    // New presses: tracked in every effect, so switching effect with a key held does
+    // not count it as a press.
+    const uint8_t fx = user_settings.led_effect;
     for (uint8_t c = 0; c < LED_COLS; c++) {
         const uint8_t now  = matrix[c];
-        const uint8_t down = (uint8_t)(now & ~ripple_prev[c]);
-        ripple_prev[c]     = now;
-        if (down && user_settings.led_effect == HI_FX_RIPPLE) {
-            for (uint8_t r = 0; r < LED_ROWS; r++) {
-                if (down & (uint8_t)(1u << r)) {
-                    ripple_start(c, r);
-                    render_dirty = true;
-                }
+        const uint8_t down = (uint8_t)(now & ~key_prev[c]);
+        key_prev[c]        = now;
+        if (!down) {
+            continue;
+        }
+        for (uint8_t r = 0; r < LED_ROWS; r++) {
+            if (!(down & (uint8_t)(1u << r))) {
+                continue;
             }
+            if (fx == HI_FX_RIPPLE) {
+                ripple_start(c, r);
+            } else if (fx == HI_FX_HEATMAP) {
+                heat[c][r] = (heat[c][r] > 255 - HEAT_PER_PRESS) ? 255 : (uint8_t)(heat[c][r] + HEAT_PER_PRESS);
+            } else if (fx == HI_FX_REACTIVE_RAINBOW) {
+                hue[c][r] = next_hue;
+                next_hue  = (uint8_t)(next_hue + 37); // about a seventh of the wheel
+            }
+            render_dirty = true;
         }
     }
 
-    if (user_settings.led_effect == HI_FX_REACTIVE) {
+    if (fx == HI_FX_REACTIVE || fx == HI_FX_REACTIVE_RAINBOW || fx == HI_FX_CROSS) {
         for (uint8_t c = 0; c < LED_COLS; c++) {
             const uint8_t pressed = matrix[c];
             if (!pressed) {
