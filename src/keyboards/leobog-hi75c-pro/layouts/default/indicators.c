@@ -48,6 +48,10 @@ _Static_assert(LED_GEOMETRY_ROWS == LED_ROWS && LED_GEOMETRY_COLS == LED_COLS, "
 #define FLASH_RED   0x04                                   // B rail: speed changed
 #define FLASH_ALL   (FLASH_BLUE | FLASH_GREEN | FLASH_RED) // colour changed
 
+// This board has no underglow, so the saved underglow effect holds the knob light:
+// 0 on, 1 off (the purple glow and the confirm flashes both dark).
+#define knob_light_off user_settings.ul_effect
+
 extern uint8_t matrix[MATRIX_COLS]; // matrix.c: bit r of matrix[c] set while (r, c) is pressed
 
 static uint8_t led_fb[LED_COLS][LED_ROWS][3];
@@ -244,6 +248,7 @@ void indicators_apply_defaults()
     user_settings.led_brightness = LED_BRIGHTNESS_DEFAULT;
     user_settings.led_speed      = LED_SPEED_DEFAULT;
     user_settings.led_color      = 0;
+    knob_light_off               = 0;
 }
 
 void indicators_validate_settings()
@@ -256,6 +261,9 @@ void indicators_validate_settings()
     }
     if (user_settings.led_color > HI_COLOR_WHITE) {
         user_settings.led_color = 0;
+    }
+    if (knob_light_off > 1) {
+        knob_light_off = 0;
     }
 }
 
@@ -330,6 +338,12 @@ void rgb_speed_down(void)
         user_settings.led_speed--;
     }
     changed(FLASH_RED);
+}
+
+void rgb_toggle_knob_light(void)
+{
+    knob_light_off ^= 1;
+    changed(FLASH_ALL); // shows only when it turns back on
 }
 
 void rgb_next_color(void)
@@ -706,13 +720,13 @@ static void render_frame(void)
     }
 
     // The keyless slots on row 5 carry single-colour LEDs that no effect touches.
-    const bool    flash_on = flash_steps != 0;
+    const bool    flash_on = flash_steps != 0 && !knob_light_off;
     const uint8_t ind_r    = (last_led_state & (1 << 1)) ? INDICATOR_LEVEL : 0; // Caps Lock
     const uint8_t ind_g    = (last_led_state & (1 << 2)) ? INDICATOR_LEVEL : 0; // Scroll Lock
     const uint8_t flash_r  = (flash_on && (flash_mask & FLASH_BLUE)) ? INDICATOR_LEVEL : 0;
     const uint8_t flash_g  = (flash_on && (flash_mask & FLASH_GREEN)) ? INDICATOR_LEVEL : 0;
     const uint8_t flash_b  = (flash_on && (flash_mask & FLASH_RED)) ? INDICATOR_LEVEL : 0;
-    const uint8_t knob_r   = (fx == HI_FX_OFF) ? 0 : bri; // purple, follows the backlight
+    const uint8_t knob_r   = (fx == HI_FX_OFF || knob_light_off) ? 0 : bri; // purple, follows the backlight
     const uint8_t link_col = LINK_IND_PATTERN(link_ind) ? LINK_IND_COL(link_ind) : 0xFF;
     const bool    link_bt  = (link_ind & LINK_IND_BT) != 0;
 

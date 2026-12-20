@@ -174,3 +174,4 @@ link command again.
 | Fn+Esc | hold 3 s: factory reset (SMK: lighting defaults, Bluetooth slot 1, Win lock off; pairings are kept) |
 | Fn+LWin | Win lock (SMK: the LWin key shows red; not saved) |
 | Fn+G | hold 8 s: sends `01 04 03` (purpose unknown) |
+| Fn+knob press | SMK only: knob lighting on/off (the purple glow and the confirm flashes; saved) |

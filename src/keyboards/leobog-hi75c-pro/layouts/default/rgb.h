@@ -33,3 +33,4 @@ void rgb_brightness_down(void);
 void rgb_speed_up(void);
 void rgb_speed_down(void);
 void rgb_next_color(void);
+void rgb_toggle_knob_light(void);
