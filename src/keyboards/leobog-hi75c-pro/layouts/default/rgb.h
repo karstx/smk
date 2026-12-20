@@ -10,6 +10,10 @@ enum hi75c_effect {
     HI_FX_VERTICAL,   // rainbow wave across the rows
     HI_FX_SOLID,      // one colour (Fn+Tab picks it)
     HI_FX_REACTIVE,   // keys light in that colour when pressed, then fade
+    HI_FX_BREATHING,  // the whole board fades in and out, in that colour
+    HI_FX_CYCLE,      // the whole board moves through the rainbow
+    HI_FX_RIPPLE,     // each press sends a ring of that colour out from the key
+    HI_FX_TWINKLE,    // random keys rise and fade in that colour
     HI_FX_OFF,
     HI_FX_COUNT
 };

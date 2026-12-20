@@ -56,7 +56,25 @@ static uint8_t led_fb[LED_COLS][LED_ROWS][3];
 _Static_assert(LED_BOOST_SUBFRAMES == 4, "boost_col lists four subframes");
 static const __code uint8_t boost_col[LED_BOOST_SUBFRAMES] = {LED_IND_COL, LED_KNOB_FLASH_COL, LED_IND_COL, LED_KNOB_FLASH_COL};
 static uint8_t              boost_fb[2][LED_ROWS][3]; // rows 0-4 stay dark
-static uint8_t              heat[LED_COLS][LED_ROWS]; // reactive: 255 on press, fading to 0
+static uint8_t              heat[LED_COLS][LED_ROWS]; // reactive: 255 on press, fading to 0; twinkle: age
+
+// Ripple: rings spreading from pressed keys. Distances are in 1/16 key, and a ring is
+// done once its radius reaches RIPPLE_END (the slot is then free).
+#define RIPPLES      4
+#define RIPPLE_UNIT  16
+#define RIPPLE_END   256u
+#define RIPPLE_WIDTH 12 // level lost per 1/16 key off the ring
+static uint8_t  ripple_col[RIPPLES];
+static uint8_t  ripple_row[RIPPLES];
+static uint16_t ripple_radius[RIPPLES];
+static uint8_t  ripple_prev[LED_COLS]; // matrix at the last render, for new presses
+
+// Twinkle: about this many keys lit at any time, whatever the speed.
+#define TWINKLE_DENSITY 12
+static uint16_t twinkle_acc;
+static uint16_t rng = 0xACE1u;
+
+static uint16_t slow_phase; // breathing and colour cycle: half the rainbows' rate
 
 static uint8_t          led_col;        // ISR: the column lit this subframe
 static volatile uint8_t anim_subframes; // ISR counts, the main loop drains
@@ -226,6 +244,16 @@ void indicators_validate_settings()
     }
 }
 
+// A new effect starts from a clean state.
+static void effect_reset(void)
+{
+    memset(heat, 0, sizeof(heat));
+    for (uint8_t i = 0; i < RIPPLES; i++) {
+        ripple_radius[i] = RIPPLE_END;
+    }
+    twinkle_acc = 0;
+}
+
 static void changed(uint8_t flash)
 {
     flash_mask   = flash;
@@ -246,7 +274,7 @@ void rgb_next_effect(void)
     if (++user_settings.led_effect >= HI_FX_COUNT) {
         user_settings.led_effect = 0;
     }
-    memset(heat, 0, sizeof(heat));
+    effect_reset();
     changed(FLASH_BLUE);
 }
 
@@ -299,7 +327,7 @@ void rgb_next_color(void)
 void indicators_init()
 {
     memset(led_fb, 0, sizeof(led_fb));
-    memset(heat, 0, sizeof(heat));
+    effect_reset();
     led_col        = 0;
     anim_subframes = 0;
     anim_acc       = 0;
@@ -359,9 +387,105 @@ static void base_color(uint8_t out[3])
     out[2] = scale(out[2], user_settings.led_brightness);
 }
 
+static uint8_t rand8(void)
+{
+    // xorshift16
+    rng ^= rng << 7;
+    rng ^= rng >> 9;
+    rng ^= rng << 8;
+    return (uint8_t)rng;
+}
+
+// 0 -> 255 -> 0 over a byte's range, squared so the dim end lingers like a real fade.
+static uint8_t wave(uint8_t t)
+{
+    const uint8_t tri = (t < 128) ? (uint8_t)(t << 1) : (uint8_t)((255 - t) << 1);
+    return scale(tri, tri);
+}
+
+static void ripple_start(uint8_t col, uint8_t row)
+{
+    uint8_t slot = 0;
+    for (uint8_t i = 0; i < RIPPLES; i++) {
+        if (ripple_radius[i] >= RIPPLE_END) {
+            slot = i;
+            break;
+        }
+        if (ripple_radius[i] > ripple_radius[slot]) {
+            slot = i; // all busy: replace the oldest
+        }
+    }
+    ripple_col[slot]    = col;
+    ripple_row[slot]    = row;
+    ripple_radius[slot] = 0;
+}
+
+// The brightest ring at (col, row), fading as it spreads.
+static uint8_t ripple_level(uint8_t col, uint8_t row)
+{
+    uint8_t best = 0;
+    for (uint8_t i = 0; i < RIPPLES; i++) {
+        const uint16_t radius = ripple_radius[i];
+        if (radius >= RIPPLE_END) {
+            continue;
+        }
+        const uint8_t dx    = (col > ripple_col[i]) ? (uint8_t)(col - ripple_col[i]) : (uint8_t)(ripple_col[i] - col);
+        const uint8_t dy    = (row > ripple_row[i]) ? (uint8_t)(row - ripple_row[i]) : (uint8_t)(ripple_row[i] - row);
+        const uint8_t big   = (dx > dy) ? dx : dy;
+        const uint8_t small = (dx > dy) ? dy : dx;
+        // octagonal distance: close to round without a square root
+        const uint16_t dist = (uint16_t)big * RIPPLE_UNIT + (uint16_t)small * (RIPPLE_UNIT / 2);
+        const uint16_t off  = (dist > radius) ? dist - radius : radius - dist;
+        if (off >= 255 / RIPPLE_WIDTH) {
+            continue;
+        }
+        const uint8_t level = scale((uint8_t)(255 - off * RIPPLE_WIDTH), (uint8_t)(255 - radius));
+        if (level > best) {
+            best = level;
+        }
+    }
+    return best;
+}
+
 static void anim_step(void)
 {
-    led_phase = (uint8_t)(led_phase + user_settings.led_speed);
+    const uint8_t speed = user_settings.led_speed;
+
+    led_phase = (uint8_t)(led_phase + speed);
+    slow_phase += speed;
+
+    if (user_settings.led_effect == HI_FX_RIPPLE) {
+        for (uint8_t i = 0; i < RIPPLES; i++) {
+            if (ripple_radius[i] < RIPPLE_END) {
+                ripple_radius[i] += (uint16_t)speed << 1;
+                if (ripple_radius[i] > RIPPLE_END) {
+                    ripple_radius[i] = RIPPLE_END;
+                }
+            }
+        }
+    }
+
+    if (user_settings.led_effect == HI_FX_TWINKLE) {
+        // each lit key ages by `speed` a step and goes dark past 255
+        for (uint8_t c = 0; c < LED_COLS; c++) {
+            for (uint8_t r = 0; r < LED_ROWS; r++) {
+                if (heat[c][r]) {
+                    const uint16_t age = (uint16_t)heat[c][r] + speed;
+                    heat[c][r]         = (age > 255) ? 0 : (uint8_t)age;
+                }
+            }
+        }
+        // a twinkle lasts 256 / speed steps: start speed * DENSITY / 256 a step
+        twinkle_acc += (uint16_t)speed * TWINKLE_DENSITY;
+        while (twinkle_acc >= 256) {
+            twinkle_acc -= 256;
+            const uint8_t c = (uint8_t)(rand8() % LED_COLS);
+            const uint8_t r = (uint8_t)(rand8() % LED_ROWS);
+            if (!heat[c][r]) {
+                heat[c][r] = 1;
+            }
+        }
+    }
 
     if (user_settings.led_effect == HI_FX_REACTIVE) {
         const uint8_t fade = (uint8_t)(user_settings.led_speed << 2);
@@ -404,6 +528,20 @@ static void render_frame(void)
 
     uint8_t base[3];
     base_color(base);
+
+    // the effects that light the whole board alike
+    uint8_t whole[3];
+    if (fx == HI_FX_BREATHING) {
+        const uint8_t level = wave((uint8_t)(slow_phase >> 1));
+        whole[0]            = scale(base[0], level);
+        whole[1]            = scale(base[1], level);
+        whole[2]            = scale(base[2], level);
+    } else if (fx == HI_FX_CYCLE) {
+        led_color_wheel((uint8_t)(slow_phase >> 1), whole);
+        whole[0] = scale(whole[0], bri);
+        whole[1] = scale(whole[1], bri);
+        whole[2] = scale(whole[2], bri);
+    }
 
     // The keyless slots on row 5 carry single-colour LEDs that no effect touches.
     const bool    flash_on = flash_steps != 0;
@@ -461,6 +599,26 @@ static void render_frame(void)
                         v[2]            = scale(base[2], h);
                         break;
                     }
+                    case HI_FX_BREATHING:
+                    case HI_FX_CYCLE:
+                        v[0] = whole[0];
+                        v[1] = whole[1];
+                        v[2] = whole[2];
+                        break;
+                    case HI_FX_RIPPLE: {
+                        const uint8_t level = ripple_level(c, r);
+                        v[0]                = scale(base[0], level);
+                        v[1]                = scale(base[1], level);
+                        v[2]                = scale(base[2], level);
+                        break;
+                    }
+                    case HI_FX_TWINKLE: {
+                        const uint8_t level = heat[c][r] ? wave(heat[c][r]) : 0;
+                        v[0]                = scale(base[0], level);
+                        v[1]                = scale(base[1], level);
+                        v[2]                = scale(base[2], level);
+                        break;
+                    }
                     default:
                         v[0] = v[1] = v[2] = 0;
                         break;
@@ -497,6 +655,22 @@ void indicators_render()
         anim_step();
         if (user_settings.led_effect != HI_FX_SOLID && user_settings.led_effect != HI_FX_OFF) {
             render_dirty = true;
+        }
+    }
+
+    // new presses start ripples; tracked in every effect, so switching to Ripple
+    // with a key held does not start one
+    for (uint8_t c = 0; c < LED_COLS; c++) {
+        const uint8_t now  = matrix[c];
+        const uint8_t down = (uint8_t)(now & ~ripple_prev[c]);
+        ripple_prev[c]     = now;
+        if (down && user_settings.led_effect == HI_FX_RIPPLE) {
+            for (uint8_t r = 0; r < LED_ROWS; r++) {
+                if (down & (uint8_t)(1u << r)) {
+                    ripple_start(c, r);
+                    render_dirty = true;
+                }
+            }
         }
     }
 
