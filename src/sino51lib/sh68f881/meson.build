@@ -1,6 +1,7 @@
 platforms += {
     'sh68f881' : {
         'dir' : meson.current_source_dir(),
+        'inc' : include_directories('.'),
         'example_core' : files('clock.c', 'peripherals.c'),
         'example_usbhw' : files('usbhw.c'),
         'example_systick' : files('systick.c'),

@@ -48,12 +48,12 @@ With Nix installed and flakes enabled, use `nix develop` or [direnv](https://dir
 
 ### Building & Flashing
 
-Once all prerequisites are set up, you can build and flash firmware for a specific combination of keyboard and layout using the following commands:
+Each keyboard layout has a cross-file under [`cross-file/`](cross-file), named `<keyboard>_<layout>.ini`, that configures a build directory for just that keyboard and layout:
 
 ```sh
-meson setup build # configure meson build dir
-meson compile -C build nuphy-air60_default_smk.hex # build firmware for nuphy-air60 with the default layout
-meson compile -C build nuphy-air60_default_flash # write firmware to the device via sinowisp
+meson setup build --cross-file cross-file/nuphy-air60_default.ini # configure for nuphy-air60, default layout
+meson compile -C build                                            # build its firmware
+meson compile -C build nuphy-air60_default_flash                  # write it to the device via sinowisp
 ```
 
 The same build produces `nuphy-air60_boot.hex` (SMK's ISP bootloader) and
@@ -61,6 +61,19 @@ The same build produces `nuphy-air60_boot.hex` (SMK's ISP bootloader) and
 `nuphy-air60_default_full_flash` writes that over ICP with
 [sinodude](https://github.com/karstx/sinodude). See
 [docs/bootloader.md](docs/bootloader.md).
+
+To build every keyboard and layout at once, as CI does, use the toolchain-only cross-file instead:
+
+```sh
+meson setup build --cross-file cross-file/sdcc-mcs51.ini
+```
+
+With that file, `-Dkeyboard=<name>` and `-Dkeyboard_layout=<name>` narrow the build the same way the presets do. Give
+each configuration its own build directory if you work on several boards.
+
+The build needs meson 1.13 or newer, the first release that drives SDCC as a C
+compiler; the flake provides it. The cross-files expect `sdcc`, `sdar` and
+`packihx` on `PATH`.
 
 ### Debug Console
 
