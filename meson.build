@@ -1,4 +1,15 @@
-project('smk', 'c', version : 'alpha', meson_version : '>=1.1.0')
+project(
+    'smk',
+    'c',
+    version : 'alpha',
+    meson_version : '>=1.13.0',
+    default_options : {'c_std' : 'c23', 'werror' : true},
+)
+
+cc = meson.get_compiler('c')
+if cc.get_id() != 'sdcc'
+    error('smk builds with SDCC: configure with --cross-file cross-file/sdcc-mcs51.ini')
+endif
 
 env = environment()
 env.set('DEBUG', '1')
@@ -11,9 +22,11 @@ default_options = {
     'boot_stock_scramble' : '0',
 }
 
+fs = import('fs')
+
 dir_base = meson.current_source_dir()
 
-inc_base = [dir_base]
+inc_base = [include_directories('.')]
 src_smk = []
 src_libc = []
 src_kb = []
@@ -25,33 +38,36 @@ keyboards = {}
 
 subdir('src')
 
-cc_model_args = [
-    '--Werror',
-    '--std-c23',
-    '-mmcs51',
-    '--model-large',
-    '--stack-auto',
-    '--xram-loc',
-    '0x0000',
-    '--opt-code-speed',
-    '--out-fmt-ihx',
-]
+only_keyboard = get_option('keyboard')
+only_layout = get_option('keyboard_layout')
+if only_keyboard != ''
+    if not keyboards.has_key(only_keyboard)
+        error('unknown keyboard @0@, expected one of: @1@'.format(only_keyboard, ', '.join(keyboards.keys())))
+    endif
+    if only_layout != '' and not keyboards[only_keyboard]['layouts'].has_key(only_layout)
+        error(
+            'keyboard @0@ has no layout @1@, expected one of: @2@'.format(
+                only_keyboard,
+                only_layout,
+                ', '.join(keyboards[only_keyboard]['layouts'].keys()),
+            ),
+        )
+    endif
+    keyboards = {only_keyboard : keyboards[only_keyboard]}
+elif only_layout != ''
+    error('keyboard_layout needs keyboard to be set as well')
+endif
+
+cc_model_args = ['--model-large', '--stack-auto']
+app_overrides = ['optimization=2']
 
 cc_base_args = cc_model_args + ['-DSMK_VERSION=@0@'.format(meson.project_version())]
 
 # The bootloader has no ISRs and no reentrancy, and has to fit between the
 # application and its own entry stub, so it trades the application's memory
 # model for the small one.
-cc_model_boot_args = [
-    '--Werror',
-    '--std-c23',
-    '-mmcs51',
-    '--model-small',
-    '--xram-loc',
-    '0x0000',
-    '--opt-code-size',
-    '--out-fmt-ihx',
-]
+cc_model_boot_args = ['--model-small']
+boot_overrides = ['optimization=s', 'debug=false']
 
 if get_option('nkro').enabled()
     cc_base_args += '-DNKRO_ENABLE=1'
@@ -65,9 +81,8 @@ if get_option('sleep').enabled()
     cc_base_args += '-DSLEEP_ENABLE=1'
 endif
 
-if get_option('buildtype') == 'debug'
+if get_option('debug')
     cc_base_args += '-DDEBUG=1'
-    cc_base_args += '--debug'  # emit SDCC .cdb for source-level tests (tests/sim.py)
 
     debug_sink = get_option('debug_sink')
     if debug_sink == 'console' or debug_sink == 'both'
@@ -78,16 +93,12 @@ if get_option('buildtype') == 'debug'
     endif
 endif
 
-sdar_args = ['-rc']
-
 usb_string_defines = {
     'manufacturer' : 'USB_STR_MANUFACTURER',
     'product' : 'USB_STR_PRODUCT',
     'serial' : 'USB_STR_SERIAL',
 }
 
-cc = find_program('sdcc', required : true)
-sdar = find_program('sdar', required : true)
 packihx = find_program('packihx', required : true)
 sinowisp = find_program('sinowisp', required : true)
 
@@ -103,9 +114,7 @@ if get_option('icp_programmer') == 'sinodude-serial'
     icp_args = ['--port', get_option('icp_port')]
 endif
 
-# SDCC's -M family is deps-only, so a wrapper writes the depfile ninja needs.
 py = find_program('python3', required : true)
-sdcc_compile = join_paths(meson.current_source_dir(), 'utils/sdcc_compile.py')
 
 # Fails the build on an unclaimed interrupt vector, or on an ISR-reachable function
 # sharing SDCC's static overlay with a main-loop one (project_sdcc_isr_overlay_collision).
@@ -120,33 +129,20 @@ boot_image_gen = files('utils/boot_image.py')
 # put its entry stub where the application's isp_jump() goes.
 boot_check = files('utils/boot_check.py')
 
-# Host-side generator that bakes per-device LED animation geometry into ROM tables
-# (see utils/led_geometry_gen.c). Compiled once with the host compiler at configure
-# time so the generated headers exist on disk before any firmware source is built.
-host_cc = find_program('cc', 'gcc', required : true)
-gen_led_geometry = join_paths(meson.current_build_dir(), 'led_geometry_gen')
-run_command(host_cc, '-O2', '-o', gen_led_geometry, join_paths(meson.current_source_dir(), 'utils/led_geometry_gen.c'), check : true)
-
-cc_incs = []
-foreach dir : inc_base
-    cc_incs += '-I' + dir
-endforeach
-
-compiler = generator(
-    py,
-    output : '@BASENAME@.rel',
-    # depfile + wrapper: rebuild a .rel whenever one of its #included headers changes
-    # (plain SDCC gives no header tracking, so header edits are otherwise silent).
-    depfile : '@BASENAME@.d',
-    arguments : [sdcc_compile, '@DEPFILE@', cc.full_path()] + cc_base_args + cc_incs + ['-c', '@INPUT@', '-o', '@OUTPUT@'],
+# Bakes per-device LED animation geometry into ROM tables (see utils/led_geometry_gen.c).
+gen_led_geometry = executable(
+    'led_geometry_gen',
+    'utils/led_geometry_gen.c',
+    native : true,
+    override_options : ['optimization=2'],
 )
 
-rel_user = compiler.process(src_user + src_kb)
-lib_user = custom_target(
-    'user.lib',
-    input : rel_user,
-    output : 'user.lib',
-    command : [sdar, sdar_args, '@OUTPUT@', '@INPUT@'],
+lib_user = static_library(
+    'user',
+    src_user + src_kb,
+    c_args : cc_base_args,
+    include_directories : inc_base,
+    override_options : app_overrides,
 )
 
 foreach keyboard, board : keyboards
@@ -160,25 +156,29 @@ foreach keyboard, board : keyboards
     bootloader_addr = spec['flash_size'] - spec['bootloader_size']
     marker_addr = bootloader_addr - spec['sector_size']
 
-    platform_cc_args = [
-        '--xram-size',
-        '@0@'.format(spec['xram_size']),
-        '-DFREQ_SYS=@0@'.format(spec['freq_sys']),
-    ]
+    platform_cc_args = ['-DFREQ_SYS=@0@'.format(spec['freq_sys'])]
 
     if spec['settings_store'] == 'flash'
         settings_addr = marker_addr - spec['sector_size']
+        code_size = settings_addr
         platform_cc_args += [
-            '--code-size',
-            '@0@'.format(settings_addr),
             '-DFLASH_CFG_ADDR=@0@u'.format(settings_addr),
             '-DFLASH_CFG_SIZE=@0@u'.format(spec['sector_size']),
             '-DFLASH_MARKER_ADDR=@0@u'.format(marker_addr),
         ]
     else
         # settings live outside the program flash, so code may run up to the marker sector
-        platform_cc_args += ['--code-size', '@0@'.format(marker_addr)]
+        code_size = marker_addr
     endif
+
+    app_link_args = cc_model_args + [
+        '--xram-loc',
+        '0x0000',
+        '--xram-size',
+        '@0@'.format(spec['xram_size']),
+        '--code-size',
+        '@0@'.format(code_size),
+    ]
 
     # The bootloader is one image per board rather than per layout: it scans the
     # matrix, not a keymap, and the chord resolves to the same positions either way.
@@ -189,15 +189,25 @@ foreach keyboard, board : keyboards
 
         layout_names = board['layouts'].keys()
         chord_layout = layout_names.contains('default') ? 'default' : layout_names[0]
+        chord_layout_src = []
+        foreach f : board['layouts'][chord_layout]['src']
+            if fs.name(f) == 'layout.c'
+                chord_layout_src += f
+            endif
+        endforeach
         chord_header = '@0@_boot_chord.h'.format(keyboard)
 
-        configure_file(
+        boot_chord = custom_target(
+            chord_header,
+            input : chord_layout_src,
             output : chord_header,
-            command : [py, boot_chord_gen, board['layouts'][chord_layout]['dir'] / 'layout.c', get_option('boot_chord')],
+            command : [py, boot_chord_gen, '@INPUT@', get_option('boot_chord')],
             capture : true,
         )
 
-        boot_args = cc_model_boot_args + [
+        boot_link_args = cc_model_boot_args + [
+            '--xram-loc',
+            '0x0000',
             '--xram-size',
             '@0@'.format(spec['xram_size']),
             '--code-loc',
@@ -205,6 +215,10 @@ foreach keyboard, board : keyboards
             # keeps the bootloader proper below the ISP entry stub the linker puts at isp_entry_addr
             '--code-size',
             '@0@'.format(isp_entry_addr - bootloader_addr),
+            '-Wl-bBOOTISP=@0@'.format(isp_entry_addr),
+        ]
+
+        boot_args = cc_model_boot_args + [
             '-DFREQ_SYS=@0@'.format(spec['freq_sys']),
             '-DWATCHDOG_ENABLE=@0@'.format(options['watchdog_enable']),
             '-DFLASH_FW_SIZE=@0@'.format(bootloader_addr),
@@ -218,44 +232,25 @@ foreach keyboard, board : keyboards
             '-DBOOT_STOCK_SCRAMBLE=@0@'.format(options['boot_stock_scramble']),
         ]
 
-        boot_incs = []
-        foreach dir : inc_base + inc_boot + [spec['dir'], board['dir'], meson.current_build_dir()]
-            boot_incs += '-I' + dir
-        endforeach
-
-        boot_compiler = generator(
-            py,
-            output : '@BASENAME@.rel',
-            depfile : '@BASENAME@.d',
-            arguments : [sdcc_compile, '@DEPFILE@', cc.full_path()] + boot_args + boot_incs + ['-c', '@INPUT@', '-o', '@OUTPUT@'],
-        )
-
-        boot_rel = boot_compiler.process(
-            src_boot + src_startup + src_delay + src_ldo + src_reset + spec['boot_core'] + board['boot_src'],
-        )
+        boot_incs = inc_base + [inc_boot, spec['inc'], board['inc']]
 
         # an archive, so a board that defines a matrix hook itself wins over the default
-        lib_boot_user = custom_target(
-            '@0@_boot_user.lib'.format(keyboard),
-            input : boot_compiler.process(src_user_matrix_defaults),
-            output : '@0@_boot_user.lib'.format(keyboard),
-            command : [sdar, sdar_args, '@OUTPUT@', '@INPUT@'],
+        lib_boot_user = static_library(
+            '@0@_boot_user'.format(keyboard),
+            src_user_matrix_defaults,
+            c_args : boot_args,
+            include_directories : boot_incs,
+            override_options : boot_overrides,
         )
 
-        ihx_boot = custom_target(
-            '@0@_boot.ihx'.format(keyboard),
-            input : boot_rel,
-            output : '@0@_boot.ihx'.format(keyboard),
-            depends : [lib_boot_user],
-            command : [
-                cc,
-                boot_args,
-                '-Wl-bBOOTISP=@0@'.format(isp_entry_addr),
-                '-o',
-                '@OUTPUT@',
-                '@INPUT@',
-                '-l' + lib_boot_user.full_path(),
-            ],
+        ihx_boot = executable(
+            '@0@_boot'.format(keyboard),
+            src_boot + src_startup + src_delay + src_ldo + src_reset + spec['boot_core'] + board['boot_src'] + boot_chord,
+            c_args : boot_args,
+            include_directories : boot_incs,
+            link_args : boot_link_args,
+            link_with : lib_boot_user,
+            override_options : boot_overrides,
         )
 
         # The .hex depends on this, so a misplaced entry stub breaks the build.
@@ -316,8 +311,12 @@ foreach keyboard, board : keyboards
     endif
 
     foreach layout, variant : board['layouts']
+        if only_layout != '' and layout != only_layout
+            continue
+        endif
+
         src_main = src_smk + src_libc + spec['src']
-        inc_dirs = inc_base + [spec['dir']]
+        inc_dirs = inc_base + [spec['inc']]
 
         cc_args = cc_base_args + platform_cc_args + [
             '-DWATCHDOG_ENABLE=@0@'.format(options['watchdog_enable']),
@@ -360,52 +359,33 @@ foreach keyboard, board : keyboards
         endif
 
         src_main += board['src'] + variant['src']
-        inc_dirs += [board['dir'], variant['dir']]
+        inc_dirs += [board['inc'], variant['inc']]
 
         prefix = '@0@_@1@_'.format(keyboard, layout)
 
-        # LED boards bake their animation geometry into ROM tables at configure time:
-        # a header with the matrix sizes (for the board's _Static_assert) and a source
-        # file with the tables + user_led_* accessors the shared effect engine calls.
+        # the header carries the matrix sizes for the board's _Static_assert, the source the tables behind user_led_*
         geom_src = []
         if options.has_key('led_cols')
-            configure_file(
-                output : prefix + 'led_geometry.h',
-                command : [gen_led_geometry, 'header', options['led_rows'], options['led_cols'], options['led_cx2'], options['led_cy2']],
-                capture : true,
-            )
-            geom_src += configure_file(
-                output : prefix + 'led_geometry.c',
-                command : [gen_led_geometry, 'source', options['led_rows'], options['led_cols'], options['led_cx2'], options['led_cy2']],
-                capture : true,
-            )
+            geom_args = [options['led_rows'], options['led_cols'], options['led_cx2'], options['led_cy2']]
+            foreach kind, ext : {'header' : 'h', 'source' : 'c'}
+                geom_src += custom_target(
+                    prefix + 'led_geometry.' + ext,
+                    output : prefix + 'led_geometry.' + ext,
+                    command : [gen_led_geometry, kind] + geom_args,
+                    capture : true,
+                )
+            endforeach
             cc_args += '-DLED_GEOMETRY_HEADER="@0@led_geometry.h"'.format(prefix)
-            cc_args += '-I' + meson.current_build_dir()
         endif
 
-        cc_incs = []
-        foreach dir : inc_dirs
-            cc_incs += '-I' + dir
-        endforeach
-
-        compiler = generator(
-            py,
-            output : '@BASENAME@.rel',
-            # See the user-lib compiler above: wrapper + depfile so ninja rebuilds a
-            # .rel whenever one of its #included headers changes.
-            depfile : '@BASENAME@.d',
-            arguments : [sdcc_compile, '@DEPFILE@', cc.full_path()] + cc_args + cc_incs + ['-c', '@INPUT@', '-o', '@OUTPUT@'],
-        )
-
-        rel_main = compiler.process(src_main, geom_src)
-
-        ihx_smk_target_name = '@0@smk.ihx'.format(prefix)
-        ihx_smk = custom_target(
-            ihx_smk_target_name,
-            input : rel_main,
-            output : ihx_smk_target_name,
-            depends : [lib_user],
-            command : [cc, cc_args, '-o', '@OUTPUT@', '@INPUT@', '-l' + lib_user.full_path()],
+        ihx_smk = executable(
+            prefix + 'smk',
+            src_main + geom_src,
+            c_args : cc_args,
+            include_directories : inc_dirs,
+            link_args : app_link_args,
+            link_with : lib_user,
+            override_options : app_overrides,
         )
 
         # The .hex depends on this, so a violation breaks the build.
@@ -499,38 +479,33 @@ foreach example : sino51lib_examples
     foreach platform : example['parts']
         spec = platforms[platform]
 
-        ex_args = cc_model_args + [
+        ex_args = cc_model_args + ['-DFREQ_SYS=@0@'.format(spec['freq_sys']), '-DWATCHDOG_ENABLE=1'] + example['args']
+        ex_link_args = cc_model_args + [
+            '--xram-loc',
+            '0x0000',
             '--xram-size',
             '@0@'.format(spec['xram_size']),
-            '-DFREQ_SYS=@0@'.format(spec['freq_sys']),
             '--code-size',
             '@0@'.format(spec['flash_size'] - spec['bootloader_size'] - spec['sector_size']),
-            '-DWATCHDOG_ENABLE=1',
-        ] + example['args']
+        ]
 
-        ex_incs = ['-I' + dir_base, '-I' + spec['dir'], '-I' + dir_base / 'src/sino51lib']
+        ex_incs = [spec['inc'], inc_sino51lib, example.get('inc', [])]
 
         ex_prefix = 'ex-@0@-@1@'.format(example['name'], platform)
-
-        ex_compiler = generator(
-            py,
-            output : '@BASENAME@.rel',
-            depfile : '@BASENAME@.d',
-            arguments : [sdcc_compile, '@DEPFILE@', cc.full_path()] + ex_args + ex_incs + ['-c', '@INPUT@', '-o', '@OUTPUT@'],
-        )
 
         ex_src = example['src'] + spec['example_core']
         if example.has_key('extra')
             ex_src += spec[example['extra']]
         endif
 
-        ex_rel = ex_compiler.process(ex_src)
-
-        ex_ihx = custom_target(
-            ex_prefix + '.ihx',
-            input : ex_rel,
-            output : ex_prefix + '.ihx',
-            command : [cc, ex_args, '-o', '@OUTPUT@', '@INPUT@'],
+        ex_ihx = executable(
+            ex_prefix,
+            ex_src,
+            c_args : ex_args,
+            include_directories : ex_incs,
+            link_args : ex_link_args,
+            override_options : ['optimization=2', 'debug=false'],
+            build_by_default : false,
         )
 
         example_hexes += custom_target(

@@ -1,3 +1,15 @@
+option(
+    'keyboard',
+    type : 'string',
+    value : '',
+    description : 'Build only this keyboard, named as its directory under src/keyboards. Empty builds every keyboard.',
+)
+option(
+    'keyboard_layout',
+    type : 'string',
+    value : '',
+    description : 'Build only this layout of the selected keyboard. Empty builds every layout. Needs keyboard.',
+)
 option('nkro', type : 'feature', value : 'enabled', description : 'NKRO support')
 option(
     'isp',

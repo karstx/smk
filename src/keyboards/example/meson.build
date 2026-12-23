@@ -1,8 +1,6 @@
-kb_dir = meson.current_source_dir()
-
 keyboards += {
     'example' : {
-        'dir' : kb_dir,
+        'inc' : include_directories('.'),
         'platform' : 'sh68f90',
         'src' : files(
             'user_matrix.c',
@@ -11,7 +9,7 @@ keyboards += {
         ),
         'layouts' : {
             'default' : {
-                'dir' : kb_dir / 'layouts/default',
+                'inc' : include_directories('layouts/default'),
                 'src' : files('layouts/default/layout.c'),
             },
         },

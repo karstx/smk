@@ -1,8 +1,6 @@
-kb_dir = meson.current_source_dir()
-
 keyboards += {
     'ciy-x77' : {
-        'dir' : kb_dir,
+        'inc' : include_directories('.'),
         'platform' : 'sh68f89',
         'icp_part' : 'sh68f89',  # the part name sinodude programs it as, over ICP
         'src' : files(
@@ -15,11 +13,11 @@ keyboards += {
         'boot_src' : files('user_matrix.c', 'user_init.c'),
         'layouts' : {
             'default' : {
-                'dir' : kb_dir / 'layouts/default',
+                'inc' : include_directories('layouts/default'),
                 'src' : files('layouts/default/layout.c'),
             },
             'iso' : {
-                'dir' : kb_dir / 'layouts/iso',
+                'inc' : include_directories('layouts/iso'),
                 'src' : files('layouts/iso/layout.c'),
             },
         },

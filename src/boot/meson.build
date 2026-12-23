@@ -1,3 +1,3 @@
-inc_boot = [meson.current_source_dir()]
+inc_boot = include_directories('.')
 
 src_boot = files('boot.c', 'isp.c', 'isp_entry.c', 'main.c', 'usb.c')

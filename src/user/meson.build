@@ -1,4 +1,4 @@
-inc_base += meson.current_source_dir()
+inc_base += include_directories('.')
 
 # defaults for the matrix hooks a board may leave out; the bootloader scans the
 # matrix too, so it links the same fallbacks out of its own archive

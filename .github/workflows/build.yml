@@ -25,7 +25,7 @@ jobs:
         name: smk
         authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
     - name: Setup
-      run: nix develop --command meson setup build -Dnkro=${{ matrix.nkro }} -Dbuildtype=${{ matrix.buildtype }}
+      run: nix develop --command meson setup build --cross-file cross-file/sdcc-mcs51.ini -Dnkro=${{ matrix.nkro }} -Dbuildtype=${{ matrix.buildtype }}
     - name: Build
       run: nix develop --command meson compile -C build
     - name: Build library examples
@@ -34,7 +34,9 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: smk-${{ matrix.buildtype }}-${{ matrix.nkro == 'enabled' && 'nkro' || '6kro' }}
-        path: build/*_smk.hex
+        path: |
+          build/*.hex
+          !build/ex-*.hex
 
   sim-tests:
     runs-on: ubuntu-latest
@@ -50,9 +52,9 @@ jobs:
         name: smk
         authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
     - name: Setup
-      run: nix develop --command meson setup build
+      run: nix develop --command meson setup build --cross-file cross-file/nuphy-air60_default.ini
     - name: Build firmware (nuphy-air60)
-      run: nix develop --command meson compile -C build nuphy-air60_default_smk.hex
+      run: nix develop --command meson compile -C build
     - name: Run simulator tests
       run: nix develop --command meson test -C build sim-tests --print-errorlogs
     - name: Upload meson testlog on failure
@@ -99,7 +101,7 @@ jobs:
         name: smk
         authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
     - name: Setup
-      run: nix develop --command meson setup build
+      run: nix develop --command meson setup build --cross-file cross-file/sdcc-mcs51.ini
     - name: Lint
       run: nix develop --command ninja -C build clang-format-check
     - name: Lint meson

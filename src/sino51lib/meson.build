@@ -1,4 +1,5 @@
-inc_base += meson.current_source_dir()
+inc_sino51lib = include_directories('.')
+inc_base += inc_sino51lib
 
 src_bb_i2c = files('bb_i2c.c')
 

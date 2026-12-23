@@ -48,12 +48,12 @@ With Nix installed and flakes enabled, use `nix develop` or [direnv](https://dir
 
 ### Building & Flashing
 
-Once all prerequisites are set up, you can build and flash firmware for a specific combination of keyboard and layout using the following commands:
+Each keyboard layout has a cross-file under [`cross-file/`](cross-file), named `<keyboard>_<layout>.ini`, that configures a build directory for just that keyboard and layout:
 
 ```sh
-meson setup build # configure meson build dir
-meson compile -C build nuphy-air60_default_smk.hex # build firmware for nuphy-air60 with the default layout
-meson compile -C build nuphy-air60_default_flash # write firmware to the device via sinowisp
+meson setup build --cross-file cross-file/nuphy-air60_default.ini # configure for nuphy-air60, default layout
+meson compile -C build                                            # build its firmware
+meson compile -C build nuphy-air60_default_flash                  # write it to the device via sinowisp
 ```
 
 The same build produces `nuphy-air60_boot.hex` (SMK's ISP bootloader) and

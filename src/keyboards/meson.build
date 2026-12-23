@@ -1,4 +1,4 @@
-inc_base += meson.current_source_dir()
+inc_base += include_directories('.')
 
 subdir('example')
 subdir('nuphy-air60')

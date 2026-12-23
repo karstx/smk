@@ -78,6 +78,21 @@
           meta.description = "SDCC uCsim 8051 simulator patched with the SH68F90 USB interrupt source";
         };
 
+        # SDCC is a meson compiler from 1.13 on
+        meson = pkgs.meson.overrideAttrs (old: rec {
+          version = "1.13.1";
+          src = pkgs.fetchFromGitHub {
+            owner = "mesonbuild";
+            repo = "meson";
+            tag = version;
+            hash = "sha256-uB6uq60wu5wmpmK11GLTgl95kHJRvHmJ0bqXKy/MqKI=";
+          };
+          # this patch no longer applies to 1.13, and smk does not use the gnome module
+          patches = builtins.filter (p: !pkgs.lib.hasSuffix "gir-fallback-path.patch" (toString p)) old.patches;
+          # the _FORTIFY_SOURCE project tests fail under nixpkgs' hardening flags
+          doInstallCheck = false;
+        });
+
       in
       {
         packages = {
