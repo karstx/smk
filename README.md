@@ -62,10 +62,6 @@ The same build produces `nuphy-air60_boot.hex` (SMK's ISP bootloader) and
 [sinodude](https://github.com/karstx/sinodude). See
 [docs/bootloader.md](docs/bootloader.md).
 
-The build needs meson 1.13 or newer, the first release that drives SDCC as a C
-compiler; the flake provides it. The cross-files expect `sdcc`, `sdar` and
-`packihx` on `PATH`.
-
 ### Debug Console
 
 Debug builds ship their log output as HID reports. `smk-console` ([tools/smk-console](tools/smk-console)) prints them, and runs on Linux, macOS and Windows:
