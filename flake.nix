@@ -80,12 +80,12 @@
 
         # SDCC is a meson compiler from 1.13 on
         meson = pkgs.meson.overrideAttrs (old: rec {
-          version = "1.13.0";
+          version = "1.13.1";
           src = pkgs.fetchFromGitHub {
             owner = "mesonbuild";
             repo = "meson";
             tag = version;
-            hash = "sha256-1kb+6CBgjhqARSmpyL+nNXA0yYG7y7NoEIm3qTCSIN0=";
+            hash = "sha256-uB6uq60wu5wmpmK11GLTgl95kHJRvHmJ0bqXKy/MqKI=";
           };
           # this patch no longer applies to 1.13, and smk does not use the gnome module
           patches = builtins.filter (p: !pkgs.lib.hasSuffix "gir-fallback-path.patch" (toString p)) old.patches;
