@@ -26,6 +26,10 @@ CHORD_HEADER_SUFFIX = "_boot_chord.h"
 APP_ENTRY = 0x9000  # a stand-in application: SJMP $, so reaching it is unmistakable
 APP_VECTOR_ADDR = 0xEFFB
 
+PLLCON = 0xBC
+PLLON = 0x02
+PLLFS = 0x01
+
 # the scan samples the chord several times over ~60 ms, and each column read stops us twice
 MAX_STOPS = 1000
 
@@ -110,6 +114,15 @@ class TestChord(unittest.TestCase):
         keys = chord_keys()
         other = next((col, row) for col in range(16) for row in range(5) if (col, row) not in keys)
         self.assertEqual(self.run_with([other]), "app")
+
+    def test_the_application_starts_with_the_pll_off(self):
+        # stock firmware only selects the PLL when it finds it unlocked, so a PLL left running halves its clock
+        run = BootRun([])
+        try:
+            self.assertEqual(run.outcome(), "app")
+            self.assertEqual(run.sess.get_sfr(PLLCON) & (PLLON | PLLFS), 0)
+        finally:
+            run.close()
 
 
 class TestIspEntry(unittest.TestCase):

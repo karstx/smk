@@ -1,4 +1,6 @@
 #include "boot.h"
+#include "clock.h"
+#include "sfr.h"
 #include <stdint.h>
 
 /*
@@ -35,8 +37,18 @@ bool boot_isp_requested(void)
     return match;
 }
 
-void boot_enter_app(void) __naked
+void boot_enter_app(void)
 {
+#ifdef sfr_page_0
+    sfr_page_0();
+#endif
+
+    // stock firmware only selects the PLL if it finds it unlocked, and runs at half speed otherwise
+    clock_deinit();
+
+    // the application may start on the slow reset clock, so give it the reset period to reach its first kick
+    RSTSTAT = 0;
+
     // clang-format off
     __asm
         ljmp APP_VECTOR_ADDR_ASM

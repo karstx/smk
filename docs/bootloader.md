@@ -169,6 +169,13 @@ keeps kicking the watchdog throughout.
 transfer and run from the main loop, because erasing the whole application
 region takes longer than a host will wait for a status stage.
 
+**The application starts the way a stock bootloader starts it.** Before the
+jump the bootloader switches the PLL off again and puts the watchdog back on its
+reset period. Stock firmware depends on that: it only selects the PLL when it
+finds it unlocked, so handed a running PLL it stays on the RC oscillator at half
+speed. On a reboot the bootloader also stays off the bus for 200 ms first, so
+the host sees it leave before the application attaches in its place.
+
 ## Adding a platform
 
 A platform opts in by adding three entries to its spec in

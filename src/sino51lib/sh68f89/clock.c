@@ -53,3 +53,14 @@ void clock_init(void)
     pll_settle();
     PLLCON = PLLCON_RUN;
 }
+
+// back to the reset state, in the order stock firmware stops its clocks before power-down
+void clock_deinit(void)
+{
+    sfr_page_0();
+
+    CLKCON &= (uint8_t)~_FS;
+    PLLCON &= (uint8_t)~_PLLFS;
+    PLLCON &= (uint8_t)~_PLLON;
+    CLKCON &= (uint8_t)~_OSC2ON;
+}
