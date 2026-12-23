@@ -62,15 +62,6 @@ The same build produces `nuphy-air60_boot.hex` (SMK's ISP bootloader) and
 [sinodude](https://github.com/karstx/sinodude). See
 [docs/bootloader.md](docs/bootloader.md).
 
-To build every keyboard and layout at once, as CI does, use the toolchain-only cross-file instead:
-
-```sh
-meson setup build --cross-file cross-file/sdcc-mcs51.ini
-```
-
-With that file, `-Dkeyboard=<name>` and `-Dkeyboard_layout=<name>` narrow the build the same way the presets do. Give
-each configuration its own build directory if you work on several boards.
-
 The build needs meson 1.13 or newer, the first release that drives SDCC as a C
 compiler; the flake provides it. The cross-files expect `sdcc`, `sdar` and
 `packihx` on `PATH`.
