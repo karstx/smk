@@ -43,8 +43,6 @@
 #define EP1_PACKET_SIZE 8u
 #define EP1_INTERVAL_MS 10u
 
-#define OFF_BUS_MS 200u
-
 enum usb_string_index {
     USB_STRING_LANGUAGE_ID   = 0,
     USB_STRING_MANUFACTURER  = 1,
@@ -500,7 +498,7 @@ void boot_usb_start(void)
      * enough for the host to notice before enumerating as a different device.
      */
     usb_detach();
-    delay_ms(OFF_BUS_MS);
+    delay_ms(200);
 
     usb_reset();
 
@@ -512,9 +510,6 @@ void boot_usb_stop(void)
     USB_PAGE_ENTER();
     usb_detach();
     USB_PAGE_LEAVE();
-
-    // the application attaches within milliseconds of being started, too soon for a host to see this device leave
-    delay_ms(OFF_BUS_MS);
 }
 
 // Polled, never an ISR: the bootloader shares 0x0003 upwards with the application's vectors.

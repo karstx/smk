@@ -53,5 +53,5 @@ bool boot_app_enabled(void);
 /** True when the application jumped to ISP_ENTRY asking for ISP mode; clears the request. */
 bool boot_isp_requested(void);
 
-/** Hands over the way a stock bootloader does: PLL off, watchdog on its reset period. Does not return. */
+/** Hands over the way a stock bootloader does: PLL off, watchdog on its reset period, no interrupt in service. Does not return. */
 void boot_enter_app(void);

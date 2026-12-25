@@ -32,7 +32,7 @@ void clock_init(void)
     CLKCON = CLKCON_RUN;
 }
 
-// back to the reset state, in the order stock firmware stops its clocks before power-down
+// leaves the clocks as they are after reset
 void clock_deinit(void)
 {
     CLKCON &= (uint8_t)~_FS;

@@ -16,7 +16,7 @@ void clock_init()
     CLKCON |= _FS;
 }
 
-// back to what the stock bootloader hands its firmware: the HF oscillator, with the PLL off
+// leaves the core on the HF oscillator with the PLL off
 void clock_deinit()
 {
     PLLCON &= (uint8_t)~_PLLFS;
