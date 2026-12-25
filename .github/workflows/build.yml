@@ -7,10 +7,21 @@ on:
     branches: [master]
 
 jobs:
+  presets:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+    - uses: actions/checkout@v6
+    - id: list
+      run: echo "list=$(find cross-file -name '*_*.ini' -printf '%f\n' | sed 's/\.ini$//' | sort | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: presets
     strategy:
+      fail-fast: false
       matrix:
-        nkro: [enabled, disabled]
+        preset: ${{ fromJSON(needs.presets.outputs.list) }}
         buildtype: [debug, release]
     runs-on: ubuntu-latest
     steps:
@@ -25,18 +36,35 @@ jobs:
         name: smk
         authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
     - name: Setup
-      run: nix develop --command meson setup build --cross-file cross-file/sdcc-mcs51.ini -Dnkro=${{ matrix.nkro }} -Dbuildtype=${{ matrix.buildtype }}
+      run: nix develop --command meson setup build --cross-file cross-file/${{ matrix.preset }}.ini -Dbuildtype=${{ matrix.buildtype }}
     - name: Build
       run: nix develop --command meson compile -C build
-    - name: Build library examples
-      run: nix develop --command meson compile -C build examples
     - name: Archive firmware
       uses: actions/upload-artifact@v7
       with:
-        name: smk-${{ matrix.buildtype }}-${{ matrix.nkro == 'enabled' && 'nkro' || '6kro' }}
-        path: |
-          build/*.hex
-          !build/ex-*.hex
+        name: smk-${{ matrix.preset }}-${{ matrix.buildtype }}
+        path: build/*.hex
+
+  examples:
+    strategy:
+      matrix:
+        buildtype: [debug, release]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+    - uses: cachix/install-nix-action@v31
+      with:
+        github_access_token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: cachix/cachix-action@v17
+      with:
+        name: smk
+        authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    - name: Setup
+      run: nix develop --command meson setup build --cross-file cross-file/sdcc-mcs51.ini -Dbuildtype=${{ matrix.buildtype }}
+    - name: Build library examples
+      run: nix develop --command meson compile -C build examples
 
   sim-tests:
     runs-on: ubuntu-latest
