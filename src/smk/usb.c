@@ -461,7 +461,7 @@ void usb_wait_for_enumeration(void)
     }
 }
 
-// not from the ISR: the bootloader never RETIs and reboots by jumping, so an in-service latch outlives it and kills USB.
+// not from the ISR: a bootloader that reboots by jumping without a RETI leaves the latch in service, and that kills USB.
 void usb_task(void)
 {
 #ifdef ISP_ENABLE

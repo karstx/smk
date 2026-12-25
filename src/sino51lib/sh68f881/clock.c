@@ -31,3 +31,12 @@ void clock_init(void)
     PLLCON = PLLCON_RUN;
     CLKCON = CLKCON_RUN;
 }
+
+// leaves the clocks as they are after reset
+void clock_deinit(void)
+{
+    CLKCON &= (uint8_t)~_FS;
+    PLLCON &= (uint8_t)~_PLLFS;
+    PLLCON &= (uint8_t)~_PLLON;
+    CLKCON &= (uint8_t)~_OSC2ON;
+}

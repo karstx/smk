@@ -16,6 +16,13 @@ void clock_init()
     CLKCON |= _FS;
 }
 
+// leaves the core on the HF oscillator with the PLL off
+void clock_deinit()
+{
+    PLLCON &= (uint8_t)~_PLLFS;
+    PLLCON &= (uint8_t)~_PLLON;
+}
+
 static void hf_oscillator_settle(void)
 {
     for (uint8_t i = 0; i < 200; i++) {
