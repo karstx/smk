@@ -253,11 +253,11 @@
         "utils": "utils"
       },
       "locked": {
-        "lastModified": 1793380166,
-        "narHash": "sha256-P2VNC6SPMrpW+XQVZqnOM7HTspZiFhFYzFoIe6KdziQ=",
+        "lastModified": 1798225788,
+        "narHash": "sha256-rxIaFPSyJqXMbTy9jfkhMgSaw6TbGMQuuiJl9f0v3lA=",
         "owner": "karstx",
         "repo": "sinodude",
-        "rev": "2419ec17097e73478b8414816fef65e60dba5fae",
+        "rev": "1b65f1a1ba252cbc22402bbd13e6f0e22a7674d6",
         "type": "github"
       },
       "original": {
