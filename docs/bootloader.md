@@ -173,8 +173,11 @@ region takes longer than a host will wait for a status stage.
 jump the bootloader switches the PLL off again and puts the watchdog back on its
 reset period. Stock firmware depends on that: it only selects the PLL when it
 finds it unlocked, so handed a running PLL it stays on the RC oscillator at half
-speed. On a reboot the bootloader also stays off the bus for 200 ms first, so
-the host sees it leave before the application attaches in its place.
+speed. It also retires any interrupt still in service: stock firmware jumps to
+`ISP_ENTRY` from inside its USB interrupt handler, and without that the next
+application never takes a USB interrupt and fails to enumerate. On a reboot the
+bootloader stays off the bus for 200 ms first, so the host sees it leave before
+the application attaches in its place.
 
 ## Adding a platform
 

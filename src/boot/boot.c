@@ -15,6 +15,8 @@ static __xdata __at(BOOT_REQUEST_ADDR) uint8_t request[BOOT_REQUEST_LEN];
 
 static const __code uint8_t request_magic[BOOT_REQUEST_LEN] = BOOT_REQUEST_MAGIC;
 
+#define INTERRUPT_PRIORITY_LEVELS 4
+
 uint8_t boot_flash_byte(uint16_t addr)
 {
     return *(__code uint8_t *)addr;
@@ -49,8 +51,24 @@ void boot_enter_app(void)
     // the application may start on the slow reset clock, so give it the reset period to reach its first kick
     RSTSTAT = 0;
 
+    /*
+     * Stock firmware jumps to ISP_ENTRY from inside its USB interrupt handler and
+     * so never returns from it. That priority level stays in service across the
+     * jump below, and the application would never take a USB interrupt again. One
+     * RETI per priority level retires whatever was left; with nothing in service
+     * it is a plain return. Every interrupt source is masked by now.
+     */
     // clang-format off
     __asm
+        mov  r7, #INTERRUPT_PRIORITY_LEVELS
+    00001$:
+        mov  dptr, #00002$
+        push dpl
+        push dph
+        reti
+    00002$:
+        djnz r7, 00001$
+
         ljmp APP_VECTOR_ADDR_ASM
     __endasm;
     // clang-format on
