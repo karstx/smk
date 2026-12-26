@@ -1050,12 +1050,12 @@ static void usb_get_descriptor_handler(struct usb_req_setup *req)
     uint8_t               index = req->wValue & 0xff;
     usb_descriptor_set_c *set   = &usb_descriptor_set;
 
-#define APPEND(addr, length)                          \
-    do {                                              \
-        for (uint16_t _i = 0; _i < (length); _i++) {  \
-            buf[_i] = ((__code uint8_t *)(addr))[_i]; \
-        }                                             \
-        buf += (length);                              \
+#define APPEND(addr, length)                                \
+    do {                                                    \
+        for (uint16_t _i = 0; _i < (length); _i++) {        \
+            buf[_i] = ((__code const uint8_t *)(addr))[_i]; \
+        }                                                   \
+        buf += (length);                                    \
     } while (0)
 
 #define APPEND_DESC(desc) APPEND(desc, (desc)->bLength)
@@ -1148,8 +1148,11 @@ static void usb_hid_set_report_handler(struct usb_req_setup *req)
 
     (void)report_id;
 
-    if (report_type == REPORT_TYPE_OUTPUT && iface == 0 && req->wLength == 1) {
-        ep0_receive(EP0_OUT_LED, req->wLength);
+    // The LED report is matched without wLength: the SH68F90 now and then corrupts the last
+    // two bytes of a SETUP (wLength) in its buffer, and a stall here loses the report, as
+    // the host never retries it. The data stage must still be exactly one byte.
+    if (report_type == REPORT_TYPE_OUTPUT && iface == 0) {
+        ep0_receive(EP0_OUT_LED, 1);
         return;
     }
 

@@ -163,10 +163,15 @@ class TestNoDataAndWrites(unittest.TestCase):
         self.assertEqual(s.packets, [], s.output)
         self.assertEqual(s.sfr(EP0CON) & (IEP0STL | OEP0STL), IEP0STL | OEP0STL, s.output)
 
-    def test_led_report_with_wrong_length_stalls(self):
-        s = Session().setup(set_report_output(length=2)).finish(EP0CON)
+    def test_led_report_with_corrupted_wlength_is_accepted(self):
+        # the SH68F90 now and then corrupts wLength (the last two SETUP bytes) in its buffer
+        s = Session().setup(set_report_output(length=0x0303)).out([0x02]).read(get_configuration()).finish()
+        self.assertEqual(s.lengths(), [0, 1], s.output)
+
+    def test_long_led_data_stage_stalls(self):
+        s = Session().setup(set_report_output(length=2)).out([0x00, 0x02]).finish(EP0CON)
         self.assertEqual(s.packets, [], s.output)
-        self.assertEqual(s.sfr(EP0CON) & (IEP0STL | OEP0STL | OEP0RDY), IEP0STL | OEP0STL | OEP0RDY, s.output)
+        self.assertEqual(s.sfr(EP0CON) & (IEP0STL | OEP0STL), IEP0STL | OEP0STL, s.output)
 
     def test_isp_report_acks_status(self):
         s = Session().setup(set_report_isp_setup()).out([0x05, 0x75, 0, 0, 0]).finish()
