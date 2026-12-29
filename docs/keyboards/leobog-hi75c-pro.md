@@ -112,6 +112,14 @@ Stock radio sleep (`0x7D51`), which SMK follows (`user_sleep.c`):
 
 On wake, stock drives P0.2 low for 20 ms to rouse the module. While connected, stock sleeps after `0x0321` x 30 s, and only when that is non-zero. Nothing in the firmware writes it directly, so by default it never sleeps while connected; presumably the vendor app sets it. When not connected, stock sleeps after 10-60 s (`0x0C30` x 10 s), depending on the state. SMK sleeps only on battery in a radio position and never while connected, after SMK's default timeout (21000 LED frames, ~2 min 50 s here).
 
+### Battery level
+
+The radio module reports a raw reading in its status frames: about 972 for a full battery at rest,
+and 20-25 more while charging. Stock turns it into percent with a straight line,
+`(raw - 715) * 10 / 22`, which stays at 100 % down to 935. SMK follows a lithium discharge curve
+instead (`battery_curve_raw` in `kb.c`), scaled from the full reading; its lower part has not been
+measured on the board.
+
 ### Interrupt vectors in use
 
 Timer2 `0xA49E`, INT4 `0xEF69`, INT3 `0xEF6F`, INT2 `0xEF75`, USB `0xAC83`, PWM0 `0x6E45` (LED + matrix

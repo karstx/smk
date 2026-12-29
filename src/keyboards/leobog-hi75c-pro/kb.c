@@ -35,17 +35,24 @@ static uint16_t connected_at;
 static bool     connected_shown;
 static uint8_t  last_state;
 
-// ---- power and battery, after the stock firmware (0x9417, 0x7FEF)
+// ---- power and battery, after the stock firmware (0x9417, 0x7FEF) except for the level
 
 #define POWER_SAMPLE_TICKS (RF_UART_TICKS_PER_SEC / 100u) // ~10 ms
 #define USB_POWER_SAMPLES  3
 #define CHARGING_ON        20  // CHRG low this many samples: charging
 #define CHARGING_OFF       200 // CHRG high this many samples: done (or not charging)
 
-#define BATTERY_RAW_EMPTY 715 // percent = (raw - 715) * 10 / 22, so 100 % at 935
-#define BATTERY_RAW_DIV   22
-#define BATTERY_LOW       10 // percent, the stock low warning (raw < 737)
-#define BATTERY_UNKNOWN   0xFF
+#define BATTERY_LOW          10 // percent
+#define BATTERY_UNKNOWN      0xFF
+#define BATTERY_CHARGE_RISE  25 // charging lifts the reading by about this much
+#define BATTERY_CURVE_POINTS (sizeof(battery_curve_raw) / sizeof(battery_curve_raw[0]))
+
+// The radio module's reading to percent, along a lithium cell's discharge curve. The stock
+// firmware uses a straight line, (raw - 715) * 10 / 22: 100 % for the first days (raw 935 is
+// about 4.0 V) and still some 70 % with the battery nearly empty. A full battery reads
+// about 972 at rest (measured), taken as 4.14 V, so about 235 counts per volt.
+static const __code uint16_t battery_curve_raw[] = {768, 848, 867, 877, 886, 893, 902, 909, 928, 945, 960, 972};
+static const __code uint8_t  battery_curve_pct[] = {0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
 
 // Status frames between 1 % steps, by tens of percent the reading is away.
 static const __code uint8_t battery_step_every[] = {20, 10, 5, 2};
@@ -99,7 +106,6 @@ static void power_task(void)
         if (++usb_power_n >= USB_POWER_SAMPLES) {
             usb_power_n = 0;
             usb_power   = !usb_power;
-            battery_pct = BATTERY_UNKNOWN; // start again from the next reading, as stock
             dprintf("power: %s\r\n", usb_power ? "usb" : "battery");
         }
     } else {
@@ -118,15 +124,34 @@ static void power_task(void)
     }
 }
 
+static uint8_t battery_percent_of(uint16_t raw)
+{
+    if (raw <= battery_curve_raw[0]) {
+        return 0;
+    }
+    for (uint8_t i = 1; i < BATTERY_CURVE_POINTS; i++) {
+        if (raw < battery_curve_raw[i]) {
+            const uint8_t lo   = battery_curve_pct[i - 1];
+            const uint8_t span = (uint8_t)(battery_curve_raw[i] - battery_curve_raw[i - 1]);
+            const uint8_t over = (uint8_t)(raw - battery_curve_raw[i - 1]);
+            return (uint8_t)(lo + (uint16_t)over * (uint8_t)(battery_curve_pct[i] - lo) / span);
+        }
+    }
+    return 100;
+}
+
 // One status frame's battery reading. The level moves 1 % at a time towards it, only up
-// while on USB power and only down on battery, unless it is far off.
+// while on USB power and only down on battery, so load changes don't make it wander. It
+// jumps only when it is far off in that direction, or far too low on battery.
 static void battery_update(uint16_t raw)
 {
-    uint8_t target = 0;
-    if (raw > BATTERY_RAW_EMPTY) {
-        const uint16_t pct = (uint16_t)((raw - BATTERY_RAW_EMPTY) * 10u / BATTERY_RAW_DIV);
-        target             = pct > 100 ? 100 : (uint8_t)pct;
+    // Charging has just started or stopped and is not debounced yet: the reading and
+    // `charging` may not match, so wait for the next one.
+    if (charging_n && battery_pct != BATTERY_UNKNOWN) {
+        return;
     }
+
+    const uint8_t target = battery_percent_of(charging ? raw - BATTERY_CHARGE_RISE : raw);
 
     if (battery_pct == BATTERY_UNKNOWN) {
         battery_pct  = target;
@@ -137,7 +162,7 @@ static void battery_update(uint16_t raw)
         const uint8_t tens = diff / 10;
         const uint8_t jump = usb_power ? 20 : 30;
 
-        if (diff >= jump) {
+        if (diff >= jump && (up || !usb_power)) {
             battery_pct = target;
         } else if (up == usb_power && ++battery_wait >= battery_step_every[tens < 3 ? tens : 3]) {
             battery_wait = 0;
