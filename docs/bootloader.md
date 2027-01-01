@@ -118,9 +118,15 @@ Reset lands at `0x0000`, so the application cannot own its own reset vector.
 | `firmware_size - 5` | `LJMP <application entry>`, in the sector the build already reserves. Its presence is what marks the application bootable. |
 | `firmware_size` .. | the bootloader |
 | `flash_size - 0x100` | the entry stub, at `ISP_ENTRY` |
+| `flash_size - 6` | the marker: a flags byte, a layout version byte, then `SMKB` |
 
-On an SH68F90 with 64 KiB of flash that is `0x0000`, `0xEFFB`, `0xF000` and
-`0xFF00`.
+On an SH68F90 with 64 KiB of flash that is `0x0000`, `0xEFFB`, `0xF000`,
+`0xFF00` and `0xFFFA`.
+
+The marker is how a tool that reads the bootloader region back recognises this
+bootloader: the image ends in `SMKB`. The byte before it is the layout version,
+`1`, and the one before that holds flags, where bit 0 is set on a board built
+with `boot_stock_scramble` (see [Page data offsets](#page-data-offsets)).
 
 The application's real reset target is moved to `firmware_size - 5` on the way
 in, and reads of `0x0001`–`0x0002` are answered from there, which is what makes

@@ -45,6 +45,14 @@
 
 #define BOOT_REQUEST_MAGIC {BOOT_REQUEST_MAGIC_0, BOOT_REQUEST_MAGIC_1, BOOT_REQUEST_MAGIC_2, BOOT_REQUEST_MAGIC_3}
 
+/**
+ * The last bytes of flash name the image as this bootloader, so a tool reading
+ * the region back can tell it from a stock one: flags, layout version, "SMKB".
+ */
+#define BOOT_MARKER_LEN           6u
+#define BOOT_MARKER_VERSION       1u
+#define BOOT_MARKER_FLAG_SCRAMBLE 0x01u
+
 uint8_t boot_flash_byte(uint16_t addr);
 
 /** True when an application reset vector has been committed at APP_VECTOR_ADDR. */

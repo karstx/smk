@@ -6,6 +6,17 @@
 #ifndef EA_BIT_ASM
 #    error EA_BIT_ASM must be defined
 #endif
+#ifndef BOOT_STOCK_SCRAMBLE
+#    error BOOT_STOCK_SCRAMBLE must be defined
+#endif
+
+// clang-format off
+const __code __at(ISP_ENTRY + 0x100u - BOOT_MARKER_LEN) uint8_t boot_marker[BOOT_MARKER_LEN] = {
+    BOOT_STOCK_SCRAMBLE ? BOOT_MARKER_FLAG_SCRAMBLE : 0u,
+    BOOT_MARKER_VERSION,
+    'S', 'M', 'K', 'B',
+};
+// clang-format on
 
 /*
  * The application-facing door into the bootloader, at the address every
