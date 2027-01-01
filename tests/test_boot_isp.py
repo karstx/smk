@@ -123,11 +123,27 @@ class TestReportDescriptor(unittest.TestCase):
     def setUp(self):
         self.desc = SIM.reassemble(SIM.control_in(get_descriptor(DESC_REPORT, length=255, recipient=0x81), iterations=16))
 
-    def test_single_top_level_collection(self):
-        """Two of them is what makes Windows split the device into two HID paths,
-        so a tool has to find and open both halves."""
-        self.assertEqual(self.desc.count(0xA1), 1, "Collection items")
-        self.assertEqual(self.desc.count(0xC0), 1, "End Collection items")
+    def _collections(self):
+        starts = [i for i in range(len(self.desc) - 2) if self.desc[i:i + 3] == [0x06, 0x00, 0xFF]]
+        return [bytes(self.desc[a:b]) for a, b in zip(starts, starts[1:] + [len(self.desc)])]
+
+    def test_command_and_transfer_reports_are_separate_collections(self):
+        """Windows gives each top-level collection its own HID device path, and the
+        vendors' update tool tells the two halves apart by the feature report
+        length of each path: 6 for commands, one page plus 2 for transfers."""
+        command, transfer = self._collections()
+        for collection in (command, transfer):
+            self.assertEqual(collection.count(0xA1), 1, "Collection items")
+            self.assertEqual(collection[-1], 0xC0, "End Collection")
+
+        self.assertIn(bytes([0x85, 0x05]), command)
+        self.assertIn(bytes([0x95, 0x05, 0xB1, 0x02]), command)
+        self.assertNotIn(bytes([0x85, 0x06]), command)
+
+        count = PAGE_SIZE + 1
+        self.assertIn(bytes([0x85, 0x06]), transfer)
+        self.assertIn(bytes([0x96, count & 0xFF, count >> 8, 0xB1, 0x02]), transfer)
+        self.assertNotIn(bytes([0x85, 0x05]), transfer)
 
     def test_logical_maximum_is_not_negative(self):
         """`25 FF` is Logical Maximum (-1): HID item data is signed, so the stock
@@ -142,7 +158,7 @@ class TestReportDescriptor(unittest.TestCase):
 
     def test_carries_the_command_the_transfer_and_an_input_report(self):
         report_ids = [self.desc[i + 1] for i in range(len(self.desc) - 1) if self.desc[i] == 0x85]
-        self.assertEqual(report_ids, [0x05, 0x06, 0x07])
+        self.assertEqual(report_ids, [0x05, 0x07, 0x06])
 
 
 class TestStringDescriptors(unittest.TestCase):
@@ -198,6 +214,45 @@ class TestPageWrite(unittest.TestCase):
         """Keys left in IB_CON2..5 let a later IB_* write start another operation:
         on the chip that scattered every page of an ISP write across flash."""
         self.assertEqual(SIM.dumped(self.output, 0xF2, 0xF6), [0] * 5)
+
+class TestVendorUpdateTool(unittest.TestCase):
+    """One flash run of the Windows update tool the keyboard vendors ship,
+    transfer for transfer."""
+
+    APP_VECTOR = BOOT_BASE - 5
+    RECORD = 0xFF80
+
+    @classmethod
+    def setUpClass(cls):
+        cls.image = [0x02, 0x12, 0x34] + [(i * 5 + 1) & 0xFF for i in range(3, 2 * PAGE_SIZE)]
+        cls.untouched = SIM.dumped(SIM.run(SIM._boot_to_loop() + ["dump rom 0xff80 0xff8f"]), cls.RECORD, cls.RECORD + 15)
+        cls.output = SIM.vendor_update(cls.image, PAGE_SIZE)
+
+    def _flash(self, output):
+        return SIM.dumped(output, 0, 2 * PAGE_SIZE - 1)
+
+    def test_image_is_written_once_the_first_page_is_sent_twice(self):
+        flash = self._flash(self.output)
+        self.assertEqual(flash[3:], self.image[3:])
+
+    def test_reset_vector_stays_with_the_bootloader(self):
+        self.assertEqual(self._flash(self.output)[:3], [0x02, BOOT_BASE >> 8, BOOT_BASE & 0xFF])
+
+    def test_read_back_matches_the_file(self):
+        """The tool compares what it reads with the file, first byte included."""
+        got = SIM.reassemble(self.output)
+        self.assertGreater(len(got), 10, "no page data came back")
+        self.assertEqual(got[:2], [0x06, 0x72])
+        self.assertEqual(got[2:], self.image[:len(got) - 2])
+
+    def test_enable_commits_the_application_vector(self):
+        vector = SIM.dumped(self.output, self.APP_VECTOR, self.APP_VECTOR + 2)
+        self.assertEqual(vector, [0x02, 0x12, 0x34])
+
+    def test_version_record_does_not_reach_the_bootloader(self):
+        """A stock bootloader lets the tool program a record at 0xFF80. Here that
+        is the entry stub's page."""
+        self.assertEqual(SIM.dumped(self.output, self.RECORD, self.RECORD + 15), self.untouched)
 
 
 if __name__ == "__main__":

@@ -173,6 +173,70 @@ class BootSim:
                  f"dump sfr 0x{IB_CON1:x} 0x{IB_CON5:x}"]
         return self.run(cmds, timeout=600)
 
+    def _set_report(self, payload):
+        """One feature SET_REPORT, fed in 8-byte OUT packets the way a host splits it."""
+        cmds = [
+            self._set_xram(EP0_OUT_BUF, set_feature_report(payload[0], len(payload))),
+            f"set mem sfr 0x{USBIF1:x} 0x{SETUPIF:02x}",
+            "run",
+        ]
+        for off in range(0, len(payload), 8):
+            chunk = payload[off:off + 8]
+            cmds += [
+                self._set_xram(EP0_OUT_BUF, chunk),
+                f"set mem sfr 0x{OEP0CNT:x} 0x{len(chunk):02x}",
+                f"set mem sfr 0x{USBIF2:x} 0x{OEP0IF:02x}",
+                "run",
+            ]
+        return cmds + ["run", "run"]
+
+    def _get_report(self, report_id, length, iterations):
+        return [
+            self._set_xram(EP0_OUT_BUF, get_feature_report(report_id, length)),
+            f"set mem sfr 0x{USBIF1:x} 0x{SETUPIF:02x}",
+        ] + self._pump(iterations)
+
+    def vendor_update(self, image, page_size):
+        """The transfers the vendors' Windows update tool makes for one flash run,
+        in its order: erase, every page with the first byte of the image held
+        back, the first page again in full, a read-back, the version record it
+        keeps in a stock bootloader, then the enable.
+
+        The tool fills its command buffers with the command letter, and Windows
+        sends the six bytes the report declares. Returns the sim output: the
+        read-back's IN packets,
+        then dumps of the first two pages, the application vector and the
+        address the version record goes to."""
+        def command(*head, fill=0):
+            return [0x05] + list(head) + [fill] * (5 - len(head))
+
+        pages = [image[off:off + page_size] for off in range(0, len(image), page_size)]
+        size = [len(image) & 0xFF, len(image) >> 8]
+        held_back = [0x00] + pages[0][1:]
+
+        cmds = self._boot_to_loop() + self._set_report(command(fill=0x45))
+        cmds += self._set_report(command(0x57, 0x00, 0x00, *size))
+        for page in [held_back] + pages[1:]:
+            cmds += self._set_report([0x06, 0x77] + page)
+        cmds += self._set_report(command(0x57, 0x00, 0x00, *size))
+        cmds += self._set_report([0x06, 0x77] + pages[0])
+
+        cmds += self._set_report(command(0x52, 0x00, 0x00, *size))
+        cmds += self._get_report(0x06, page_size + 2, iterations=300)
+
+        cmds += self._set_report(command(0x52, 0x80, 0xFF, 0x08, 0x00))
+        cmds += self._get_report(0x05, 6, iterations=4)
+        cmds += self._set_report(command(0x65, 0xFF, 0x00, 0x00, 0x00))
+        cmds += self._set_report(command(0x57, 0x80, 0xFF, 0x08, 0x00))
+        cmds += self._set_report(command(0x77, 0xA5, 0x5A, 0x00, 0x06))
+        cmds += self._set_report(command(0x77, 0xC3, 0x00, 0x01, 0x02))
+
+        cmds += self._set_report(command(fill=0x55))
+        cmds += [f"dump rom 0x0 0x{2 * page_size - 1:x}",
+                 "dump rom 0xeff0 0xefff",
+                 "dump rom 0xff80 0xff8f"]
+        return self.run(cmds, timeout=900)
+
     @staticmethod
     def dumped(output, start, end):
         """Bytes from `dump` lines covering start..end inclusive."""

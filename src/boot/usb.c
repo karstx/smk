@@ -8,15 +8,14 @@
 
 /*
  * The bootloader keeps the identity the SinoWealth ISP bootloaders have always
- * enumerated with, because that is what flashing tools look for. What it does
- * not keep is their descriptor set, which is what makes them enumerate badly:
+ * enumerated with, because that is what flashing tools look for: the IDs, and
+ * the command and transfer reports in two top-level collections, which is what
+ * the vendors' own update tool needs to find on Windows. What it does not keep
+ * is the rest of their descriptor set, which is what makes them enumerate badly:
  *
  *   - the HID interface declared bNumEndpoints = 0. HID 1.11 4.4 requires an
  *     interrupt IN endpoint, and a host that enforces it either refuses the
  *     interface or falls back to a generic driver. There is one here.
- *   - the two reports sat in two top-level application collections, which
- *     Windows splits into two HID device paths, so a tool had to find and open
- *     both halves. One collection carries both reports here.
  *   - Logical Maximum was written `25 FF`, and HID item data is signed, so it
  *     read as -1 against a Logical Minimum of 0. It is `26 FF 00` here.
  *   - nothing identified the device: no strings at all, and one VID:PID shared
@@ -24,7 +23,13 @@
  *     name the board and carry the identity its application firmware runs under.
  */
 #define BOOT_USB_VID 0x0603u
-#define BOOT_USB_PID 0x1020u
+
+// the stock bootloader that offsets page data has a product ID of its own, and its update tool only looks for that one
+#if BOOT_STOCK_SCRAMBLE
+#    define BOOT_USB_PID 0x1021u
+#else
+#    define BOOT_USB_PID 0x1020u
+#endif
 
 #ifdef sfr_page_1
 #    define USB_PAGE_ENTER()         \
@@ -94,16 +99,6 @@ static const __code uint8_t hid_report_desc[] = {
         0x95, ISP_CMD_LENGTH - 1u,      //   Report Count (5)
         0xb1, 0x02,                     //   Feature (Data,Var,Abs)
 
-        0x85, ISP_REPORT_XFER,          //   Report ID (6)
-        0x09, 0x03,                     //   Usage (3)
-        0x15, 0x00,                     //   Logical Minimum (0)
-        0x26, 0xff, 0x00,               //   Logical Maximum (255)
-        0x75, 0x08,                     //   Report Size (8)
-        0x96,                           //   Report Count (one page plus the opcode)
-            (uint8_t)((ISP_XFER_LENGTH - 1u) & 0xffu),
-            (uint8_t)((ISP_XFER_LENGTH - 1u) >> 8),
-        0xb1, 0x02,                     //   Feature (Data,Var,Abs)
-
         // Nothing is sent on it. An HID interface owes the host an interrupt IN
         // endpoint, and an endpoint with no report to carry is what a descriptor
         // parser trips over.
@@ -114,6 +109,22 @@ static const __code uint8_t hid_report_desc[] = {
         0x75, 0x08,                     //   Report Size (8)
         0x95, EP1_PACKET_SIZE - 1u,     //   Report Count (7)
         0x81, 0x02,                     //   Input (Data,Var,Abs)
+    0xc0,                               // End Collection
+
+    // A collection of its own: vendor update tools on Windows pick the command and
+    // transfer halves apart by the feature report length of each HID device path.
+    0x06, 0x00, 0xff,                   // Usage Page (Vendor 0xff00)
+    0x09, 0x01,                         // Usage (1)
+    0xa1, 0x01,                         // Collection (Application)
+        0x85, ISP_REPORT_XFER,          //   Report ID (6)
+        0x09, 0x03,                     //   Usage (3)
+        0x15, 0x00,                     //   Logical Minimum (0)
+        0x26, 0xff, 0x00,               //   Logical Maximum (255)
+        0x75, 0x08,                     //   Report Size (8)
+        0x96,                           //   Report Count (one page plus the opcode)
+            (uint8_t)((ISP_XFER_LENGTH - 1u) & 0xffu),
+            (uint8_t)((ISP_XFER_LENGTH - 1u) >> 8),
+        0xb1, 0x02,                     //   Feature (Data,Var,Abs)
     0xc0,                               // End Collection
 };
 

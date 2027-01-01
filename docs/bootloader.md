@@ -42,7 +42,6 @@ around them rather than just talk to them:
 | stock | here |
 | --- | --- |
 | `bNumEndpoints = 0` on an HID interface, which HID 1.11 §4.4 forbids | one interrupt IN endpoint, with an input report to go with it |
-| two top-level application collections, which Windows splits into two HID device paths — so a tool has to find and open both halves | one collection carrying both reports |
 | `Logical Maximum` written `25 FF`, which is signed −1 against a minimum of 0 | `26 FF 00`, which is 255 |
 | no string descriptors, and one VID:PID shared by every SinoWealth board in ISP mode | manufacturer, product and serial strings; the product names the board and the serial carries the VID:PID its application runs under |
 | `bcdUSB 1.10` | `bcdUSB 2.00` |
@@ -50,8 +49,27 @@ around them rather than just talk to them:
 
 What it deliberately keeps is the identity and the wire protocol: VID:PID
 `0603:1020`, interface 0, feature report 5 for commands and 6 for page
-transfers, and the entry point at `ISP_ENTRY` that `isp_jump()` uses. Existing
-tools need no changes.
+transfers, each in a top-level collection of its own, and the entry point at
+`ISP_ENTRY` that `isp_jump()` uses. Existing tools need no changes. A board built
+with `boot_stock_scramble` enumerates as `0603:1021`, as the stock bootloader it
+stands in for does.
+
+### Vendor update tools
+
+The Windows "Update Tool" that keyboard vendors ship can flash through this
+bootloader, so stock firmware can go back on without sinowisp. That tool is why
+the two reports sit in separate top-level collections: Windows exposes each
+top-level collection as its own HID device path, and the tool looks for one path
+whose feature report is 6 bytes long and one whose feature report is a page plus
+2. With both reports in one collection it finds only the second and fails before
+it sends anything. The cost is that a tool on Windows has to open both paths,
+which sinowisp already does for stock bootloaders.
+
+The tool also keeps a version record at `0xFF80` in a stock bootloader. This one
+does not write its own region, so the record is dropped and the tool shows
+`Code Version: 0000`; the flash run itself is unaffected.
+
+`tests/test_boot_isp.py` replays one full run of the tool in the simulator.
 
 ## Installing it
 
