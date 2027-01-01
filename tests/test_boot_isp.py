@@ -61,6 +61,13 @@ class TestLayout(unittest.TestCase):
         body = [a for a in SIM.rom if a < ISP_ENTRY]
         self.assertLess(max(body), ISP_ENTRY)
 
+    def test_image_ends_in_the_marker(self):
+        """Flashing tools tell this bootloader from a stock one by its last bytes."""
+        tail = bytes(SIM.rom.get(a, 0) for a in range(FLASH_SIZE - 6, FLASH_SIZE))
+        self.assertEqual(tail[2:], b"SMKB", f"image ends {tail.hex(' ')}")
+        self.assertEqual(tail[1], 1, "layout version")
+        self.assertEqual(tail[0], 0, "the Air60 build does not offset page data")
+
 
 class TestDeviceDescriptor(unittest.TestCase):
     def setUp(self):
