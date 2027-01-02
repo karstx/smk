@@ -22,7 +22,7 @@ platforms += {
         'isp_page_size' : 2048,
         'ea_bit' : 0xaf,
         'xram_size' : 2304,
-        'freq_sys' : 12000000,
+        'freq_sys' : 24000000,
         'settings_store' : 'eeprom',
     },
 }
