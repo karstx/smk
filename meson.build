@@ -245,7 +245,8 @@ foreach keyboard, board : keyboards
 
         ihx_boot = executable(
             '@0@_boot'.format(keyboard),
-            src_boot + src_startup + src_delay + src_ldo + src_reset + spec['boot_core'] + board['boot_src'] + boot_chord,
+            # smallest first: they fill the space ahead of a platform's code hole
+            src_startup + src_reset + src_ldo + src_boot + src_delay + spec['boot_core'] + board['boot_src'] + boot_chord,
             c_args : boot_args,
             include_directories : boot_incs,
             link_args : boot_link_args,
