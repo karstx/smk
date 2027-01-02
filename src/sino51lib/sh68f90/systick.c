@@ -13,6 +13,7 @@ static void timer2_reload(uint16_t reload)
     RCAP2L = (uint8_t)(reload & 0xFF);
     TH2    = (uint8_t)(reload >> 8);
     TL2    = (uint8_t)(reload & 0xFF);
+    TF2    = 0; // an overflow since the ISR cleared it would fire this slot right away
     TR2    = 1;
 }
 
