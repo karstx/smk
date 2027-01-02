@@ -1,6 +1,6 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     utils.url = "github:numtide/flake-utils";
     sinowisp = {
       url = "github:karstx/sinowisp";

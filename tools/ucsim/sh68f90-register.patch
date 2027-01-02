@@ -27,23 +27,23 @@
    };
 --- a/sim/ucsim/src/sims/s51.src/sim51.cc
 +++ b/sim/ucsim/src/sims/s51.src/sim51.cc
-@@ -52,6 +52,7 @@
+@@ -38,6 +38,7 @@
  #include "uc88xcl.h"
  #include "uc320cl.h"
  #include "uc380cl.h"
 +#include "sh68f90cl.h"
- //#include "glob.h"
  
  
-@@ -105,6 +106,8 @@
-       return(new cl_uc320(&cpus_51[i], this));
+ cl_sim51::cl_sim51(class cl_app *the_app):
+@@ -77,6 +78,8 @@
+       return(new cl_uc320(ct, this));
      case CPU_DS390: case CPU_DS390F:
-       return(new cl_uc390(&cpus_51[i], this));
+       return(new cl_uc390(ct, this));
 +    case CPU_SH68F90:
-+      return(new cl_sh68f90(&cpus_51[i], this));
++      return(new cl_sh68f90(ct, this));
      default:
-       fprintf(stderr, "Unknown processor type\n");
        return NULL;
+     }
 --- a/sim/ucsim/src/sims/s51.src/objs.mk
 +++ b/sim/ucsim/src/sims/s51.src/objs.mk
 @@ -5,5 +5,5 @@
