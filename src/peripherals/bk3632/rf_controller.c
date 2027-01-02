@@ -621,6 +621,32 @@ void rf_lock_leds_off()
     bb_spi_xfer(rf_tx_buf, len);
 }
 
+void rf_power_down(void)
+{
+    const uint8_t len = 6;
+
+    rf_tx_buf[0] = MAGIC_BYTE;
+    rf_tx_buf[1] = len - 3;
+    rf_tx_buf[2] = RF_CMD_POWER_DOWN;
+    rf_tx_buf[3] = 0x00;
+    rf_tx_buf[4] = 0x00;
+
+    rf_tx_buf[len - 1] = checksum(rf_tx_buf, len - 1);
+
+    // No retry: MOT going low for a second frame would wake the radio again.
+    bb_spi_xfer(rf_tx_buf, len);
+}
+
+// The radio takes a nonzero byte 9 for a held key and never idles, so clear it before sleeping.
+void rf_allow_idle(void)
+{
+    static uint8_t empty_buf[6] = {0, 0, 0, 0, 0, 0};
+
+    rf_byte9_set_disable(true);
+    rf_send_kro_report(empty_buf);
+    rf_byte9_set_disable(false);
+}
+
 void rf_enable_ack_toggle()
 {
     const uint8_t len = 6;

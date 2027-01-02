@@ -20,6 +20,8 @@ matrix_col_t matrix_previous[MATRIX_COLS];
 
 volatile bool matrix_updated;
 
+static volatile bool hold_presses;
+
 uint8_t action_layer;
 
 uint8_t default_layer;
@@ -129,7 +131,7 @@ void matrix_scan_full(void)
         const uint8_t sample2 = user_matrix_read_rows();
 
         if (sample1 == sample2) {
-            matrix[col] = ~sample1;
+            matrix[col] = hold_presses ? (matrix[col] | (uint8_t)~sample1) : (uint8_t)~sample1;
         }
 
         user_matrix_col_deselect(col);
@@ -140,6 +142,11 @@ void matrix_scan_full(void)
     indicators_pwm_enable();
 
     matrix_updated = true;
+}
+
+void matrix_hold_presses(bool hold)
+{
+    hold_presses = hold;
 }
 
 uint8_t matrix_task()

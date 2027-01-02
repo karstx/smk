@@ -13,6 +13,7 @@ typedef int sleep_disabled_placeholder_t;
 #        include "rf_controller.h"
 #        include "keyboard.h"
 #        include "delay.h"
+#        include "matrix.h"
 #    endif
 
 #    include <stdbool.h>
@@ -73,7 +74,8 @@ static bool sleep_due(user_sleep_mode_t mode)
 }
 
 #    ifdef RF_ENABLED
-#        define RF_RESYNC_TRIES 10
+#        define RF_RESYNC_TRIES  20
+#        define RF_TAP_REPORT_MS 20
 
 static void rf_resync_after_wake(void)
 {
@@ -107,7 +109,13 @@ void sleep_task(void)
 
 #    ifdef RF_ENABLED
     if (powerdown == POWERDOWN_RELEASE_USB) {
-        rf_lock_leds_off();
+        // Bluetooth stays up: powering down would cost a full reconnect on every wake.
+        if (keyboard_state.rf_link == RF_MODE_2_4G) {
+            rf_power_down();
+        } else {
+            rf_allow_idle();
+            rf_lock_leds_off();
+        }
     }
 #    endif
 
@@ -119,13 +127,21 @@ void sleep_task(void)
     user_sleep_wake();
 
     indicators_pwm_enable();
-    tick_resume();
 
 #    ifdef RF_ENABLED
     if (powerdown == POWERDOWN_RELEASE_USB) {
+        // A tap can be over before the radio is back, so keep its press until it can be sent.
+        matrix_hold_presses(true);
+        tick_resume();
         rf_resync_after_wake();
-    }
+        matrix_task();
+        delay_ms(RF_TAP_REPORT_MS);
+        matrix_hold_presses(false);
+    } else
 #    endif
+    {
+        tick_resume();
+    }
 
     sleep_note_activity();
 }
