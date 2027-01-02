@@ -23,6 +23,7 @@ keyboards += {
             'vendor_id' : '0x05ac',
             'product_id' : '0x024f',
             'wireless' : 'bk3632',
+            'led_subframe_us' : '160',
             'led_rows' : '5',
             'led_cols' : '16',
             'led_cx2' : '13',

@@ -311,6 +311,10 @@ foreach keyboard, board : keyboards
         endif
     endif
 
+    if options.has_key('led_subframe_us')
+        platform_cc_args += '-DLED_SUBFRAME_US=@0@'.format(options['led_subframe_us'])
+    endif
+
     foreach layout, variant : board['layouts']
         if only_layout != '' and layout != only_layout
             continue

@@ -31,6 +31,8 @@
 
 #define BAT_FLASH_SWEEPS 200
 
+#define ANIM_SUBFRAMES(leds) ((uint16_t)(leds) * LED_SUBFRAMES_PER_SCAN)
+
 #define LED_BRIGHTNESS_DEFAULT 255
 #define LED_BRIGHTNESS_STEP    32
 
@@ -39,7 +41,7 @@
 // the LED conducts while LOW, so LED-on-time = DUTY2 cycles. A direct fb → DUTY2
 // mapping gives fb=0 → off, fb=255 → ~99.6% on. Do NOT invert: mapping fb=0 to
 // DUTY2=0xFF makes "off" subframes glow at full brightness.
-#define LED_DUTY(v) (uint16_t)(v)
+#define SET_LED_DUTY(pwm, v) PWM_DUTY_REG(pwm, 2, L) = (v)
 
 #define SCALE_BRI(v)    (uint8_t)(((uint16_t)(uint8_t)(v) * user_settings.led_brightness) >> 8)
 #define SCALE_UL_BRI(v) (uint8_t)(((uint16_t)(uint8_t)(v) * user_settings.ul_brightness) >> 8)
@@ -59,7 +61,7 @@ static uint8_t ul_phase;
 static uint8_t regen_row;
 static uint8_t regen_col;
 
-static uint8_t anim_ctr;
+static uint16_t anim_ctr;
 
 static volatile bool render_dirty;
 
@@ -277,14 +279,14 @@ void indicators_pre_update()
 
 void indicators_render()
 {
-    if (!render_dirty) {
-        return;
+    if (regen_row == 0 && regen_col == 0) {
+        if (!render_dirty) {
+            return;
+        }
+        render_dirty = false; // cleared first: a phase bump mid-repaint re-arms it
     }
-    render_dirty = false; // cleared first: a phase bump mid-render re-arms it
 
-    for (uint8_t i = 0; i < (uint8_t)(LED_SCAN_ROWS * LED_COLS); i++) {
-        led_regen_one();
-    }
+    led_regen_one(); // one LED per call: a whole repaint takes ~32 ms and would hold up key reports
 }
 
 bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
@@ -292,7 +294,7 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
     keyboard;
     current_step;
 
-    if (++anim_ctr >= (uint8_t)(LED_SCAN_ROWS * LED_COLS)) {
+    if (++anim_ctr >= ANIM_SUBFRAMES(LED_SCAN_ROWS * LED_COLS)) {
         anim_ctr = 0;
         ul_phase = (uint8_t)(ul_phase + user_settings.ul_speed);
         if (battery_flash_sweeps) {
@@ -300,7 +302,7 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
         }
         status_pulse_counter++;
         render_dirty = true; // UL/status advanced - repaint the frame
-    } else if (anim_ctr == (uint8_t)(LED_ROWS * LED_COLS)) {
+    } else if (anim_ctr == ANIM_SUBFRAMES(LED_ROWS * LED_COLS)) {
         led_phase    = (uint8_t)(led_phase + user_settings.led_speed);
         render_dirty = true; // main effect advanced - repaint the frame
     }
@@ -505,43 +507,65 @@ static void led_enable_sink()
     }
 }
 
+static __data uint8_t led_duty[LED_COLS];
+
+// asm: SDCC spills DPTR on every pass of this loop, which costs each subframe ~8 us of lit time.
+static void led_load_duty(const __xdata uint8_t *fb) __naked
+{
+    (void)fb; // arrives in DPTR
+    // clang-format off
+    __asm
+        mov     r0, #_led_duty
+        mov     r7, #LED_COLS
+00001$:
+        movx    a, @dptr
+        mov     @r0, a
+        inc     dptr
+        inc     r0
+        djnz    r7, 00001$
+        ret
+    __endasm;
+    // clang-format on
+}
+
 static bool led_set_columns()
 {
-    __xdata uint8_t *fb = (led_row == LED_UL_ROW) ? led_ul_fb[led_color] : led_fb[led_row][led_color];
+    led_load_duty((led_row == LED_UL_ROW) ? led_ul_fb[led_color] : led_fb[led_row][led_color]);
 
-    uint8_t any = 0;
-    SET_PWM_DUTY_2(LED_PWM_C0, LED_DUTY(fb[0]));
-    any = (uint8_t)(any | fb[0]);
-    SET_PWM_DUTY_2(LED_PWM_C1, LED_DUTY(fb[1]));
-    any = (uint8_t)(any | fb[1]);
-    SET_PWM_DUTY_2(LED_PWM_C2, LED_DUTY(fb[2]));
-    any = (uint8_t)(any | fb[2]);
-    SET_PWM_DUTY_2(LED_PWM_C3, LED_DUTY(fb[3]));
-    any = (uint8_t)(any | fb[3]);
-    SET_PWM_DUTY_2(LED_PWM_C4, LED_DUTY(fb[4]));
-    any = (uint8_t)(any | fb[4]);
-    SET_PWM_DUTY_2(LED_PWM_C5, LED_DUTY(fb[5]));
-    any = (uint8_t)(any | fb[5]);
-    SET_PWM_DUTY_2(LED_PWM_C6, LED_DUTY(fb[6]));
-    any = (uint8_t)(any | fb[6]);
-    SET_PWM_DUTY_2(LED_PWM_C7, LED_DUTY(fb[7]));
-    any = (uint8_t)(any | fb[7]);
-    SET_PWM_DUTY_2(LED_PWM_C8, LED_DUTY(fb[8]));
-    any = (uint8_t)(any | fb[8]);
-    SET_PWM_DUTY_2(LED_PWM_C9, LED_DUTY(fb[9]));
-    any = (uint8_t)(any | fb[9]);
-    SET_PWM_DUTY_2(LED_PWM_C10, LED_DUTY(fb[10]));
-    any = (uint8_t)(any | fb[10]);
-    SET_PWM_DUTY_2(LED_PWM_C11, LED_DUTY(fb[11]));
-    any = (uint8_t)(any | fb[11]);
-    SET_PWM_DUTY_2(LED_PWM_C12, LED_DUTY(fb[12]));
-    any = (uint8_t)(any | fb[12]);
-    SET_PWM_DUTY_2(LED_PWM_C13, LED_DUTY(fb[13]));
-    any = (uint8_t)(any | fb[13]);
-    SET_PWM_DUTY_2(LED_PWM_C14, LED_DUTY(fb[14]));
-    any = (uint8_t)(any | fb[14]);
-    SET_PWM_DUTY_2(LED_PWM_C15, LED_DUTY(fb[15]));
-    any = (uint8_t)(any | fb[15]);
+    // the high bytes stay at the 0 user_pwm_init() set
+    SET_LED_DUTY(LED_PWM_C0, led_duty[0]);
+    SET_LED_DUTY(LED_PWM_C1, led_duty[1]);
+    SET_LED_DUTY(LED_PWM_C2, led_duty[2]);
+    SET_LED_DUTY(LED_PWM_C3, led_duty[3]);
+    SET_LED_DUTY(LED_PWM_C4, led_duty[4]);
+    SET_LED_DUTY(LED_PWM_C5, led_duty[5]);
+    SET_LED_DUTY(LED_PWM_C6, led_duty[6]);
+    SET_LED_DUTY(LED_PWM_C7, led_duty[7]);
+    SET_LED_DUTY(LED_PWM_C8, led_duty[8]);
+    SET_LED_DUTY(LED_PWM_C9, led_duty[9]);
+    SET_LED_DUTY(LED_PWM_C10, led_duty[10]);
+    SET_LED_DUTY(LED_PWM_C11, led_duty[11]);
+    SET_LED_DUTY(LED_PWM_C12, led_duty[12]);
+    SET_LED_DUTY(LED_PWM_C13, led_duty[13]);
+    SET_LED_DUTY(LED_PWM_C14, led_duty[14]);
+    SET_LED_DUTY(LED_PWM_C15, led_duty[15]);
+
+    uint8_t any = led_duty[0];
+    any |= led_duty[1];
+    any |= led_duty[2];
+    any |= led_duty[3];
+    any |= led_duty[4];
+    any |= led_duty[5];
+    any |= led_duty[6];
+    any |= led_duty[7];
+    any |= led_duty[8];
+    any |= led_duty[9];
+    any |= led_duty[10];
+    any |= led_duty[11];
+    any |= led_duty[12];
+    any |= led_duty[13];
+    any |= led_duty[14];
+    any |= led_duty[15];
     return any != 0;
 }
 
