@@ -80,7 +80,7 @@ static void rf_resync_after_wake(void)
     static uint8_t tries;
 
     for (tries = RF_RESYNC_TRIES; tries > 0; tries--) {
-        rf_wake_nudge();
+        rf_enable_ack_toggle();
         delay_ms(10);
         if (rf_update_keyboard_state(&keyboard_state) && keyboard_state.connected) {
             return;
@@ -107,7 +107,7 @@ void sleep_task(void)
 
 #    ifdef RF_ENABLED
     if (powerdown == POWERDOWN_RELEASE_USB) {
-        rf_wake();
+        rf_lock_leds_off();
     }
 #    endif
 
