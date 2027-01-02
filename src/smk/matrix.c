@@ -37,6 +37,11 @@ static matrix_col_t debounce_locked[MATRIX_COLS];
 static uint8_t      debounce_left[MATRIX_COLS];
 #endif
 
+#ifdef MATRIX_BOARD_SWEEP
+// what the board last sampled, 1 for a pressed key; the main loop debounces it so the sweep stays short
+static matrix_col_t swept[MATRIX_COLS];
+#endif
+
 static volatile bool hold_presses;
 
 uint8_t action_layer;
@@ -157,30 +162,34 @@ void matrix_scan_full(void)
     user_matrix_scan_pre();
     user_matrix_cols_deselect_all();
 
+#ifdef MATRIX_BOARD_SWEEP
+    user_matrix_sweep(swept);
+#else
     for (uint8_t col = 0; col < MATRIX_COLS; col++) {
         user_matrix_col_select(col);
 
         delay_us(MATRIX_SETTLE_US); // let the row lines settle before sampling
         const uint8_t sample1 = user_matrix_read_rows();
-#if MATRIX_RESAMPLE_US > 0
+#    if MATRIX_RESAMPLE_US > 0
         delay_us(MATRIX_RESAMPLE_US);
-#endif
+#    endif
         const uint8_t sample2 = user_matrix_read_rows();
 
         if (sample1 == sample2) {
-#if MATRIX_DEBOUNCE_SCANS > 0
+#    if MATRIX_DEBOUNCE_SCANS > 0
             matrix_col_t pressed = (uint8_t)~sample1;
             if (debounce_left[col] || pressed != matrix[col]) {
                 pressed = debounce_col(col, pressed);
             }
             matrix[col] = hold_presses ? (matrix[col] | pressed) : pressed;
-#else
+#    else
             matrix[col] = hold_presses ? (matrix[col] | (uint8_t)~sample1) : (uint8_t)~sample1;
-#endif
+#    endif
         }
 
         user_matrix_col_deselect(col);
     }
+#endif
 
     user_matrix_scan_post();
 
@@ -207,6 +216,12 @@ uint8_t matrix_task()
     matrix_col_t snapshot[MATRIX_COLS];
     matrix_updated = false;
     for (uint8_t i = 0; i < MATRIX_COLS; i++) {
+#ifdef MATRIX_BOARD_SWEEP
+        const matrix_col_t pressed = swept[i];
+        if (debounce_left[i] || pressed != matrix[i]) {
+            matrix[i] = debounce_col(i, pressed);
+        }
+#endif
         snapshot[i] = matrix[i];
     }
 
