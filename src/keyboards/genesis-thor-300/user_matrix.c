@@ -27,27 +27,24 @@ void user_matrix_col_select(uint8_t col)
 
     WITH_COLUMN_PAGE({
         if (col < KB_C_P7_FIRST) {
-            P6 &= (uint8_t)~mask;
+            P6 = (uint8_t)~mask;
         } else if (col < KB_C_P8_FIRST) {
-            P7 &= (uint8_t)~mask;
+            P7 = (uint8_t)~mask;
         } else {
-            P8 &= (uint8_t)~mask;
+            P8 = (uint8_t)~mask;
         }
     });
 }
 
+// every pin of the three ports is a column, so writing them all beats finding the one that is low
 void user_matrix_col_deselect(uint8_t col)
 {
-    uint8_t mask = kb_col_masks[col];
+    (void)col;
 
     WITH_COLUMN_PAGE({
-        if (col < KB_C_P7_FIRST) {
-            P6 |= mask;
-        } else if (col < KB_C_P8_FIRST) {
-            P7 |= mask;
-        } else {
-            P8 |= mask;
-        }
+        P6 = _P6_ALL;
+        P7 = _P7_ALL;
+        P8 = _P8_ALL;
     });
 }
 
