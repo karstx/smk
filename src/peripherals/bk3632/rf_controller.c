@@ -7,6 +7,8 @@
 #define MAGIC_BYTE 0xaa
 #define CMD_REPORT 0x02
 
+#define RF_STATUS_BATTERY(s) (uint8_t)((((s)[0] & 0x07) << 1) | ((s)[1] >> 7)) // 0..10, split across both bytes
+
 typedef enum {
     RF_PAIRING_OFF = 0x00,
     RF_PAIRING_ON  = 0x01
@@ -182,12 +184,13 @@ bool rf_update_keyboard_state(keyboard_state_t *keyboard)
         rf_wake_nudge();
     }
 
-    keyboard->battery_level = status_bytes[0] & 0x07;
+    const uint8_t old_battery_level = keyboard->battery_level;
+    keyboard->battery_level         = RF_STATUS_BATTERY(status_bytes);
+    dprintf_if(old_battery_level != keyboard->battery_level, "battery %u\r\n", keyboard->battery_level);
 
     keyboard->led_state = status_bytes[1] & ((1 << 0) | (1 << 1) | (1 << 2));
     keyboard->connected = (status_bytes[1] >> 3) & 1;
     keyboard->paired    = (status_bytes[1] >> 4) & 1;
-    keyboard->low_power = (status_bytes[1] >> 7) & 1;
 
     const uint8_t old_rf_link = keyboard->rf_link;
     keyboard->rf_link         = ((status_bytes[1] & ((1 << 5) | (1 << 6))) >> 5);
@@ -290,11 +293,10 @@ void rf_set_link_pairing(rf_mode_t link, __xdata keyboard_state_t *keyboard)
         rf_wake_nudge();
         delay_ms(10);
         if (rf_get_status(pairing_status_bytes) && (pairing_status_bytes[0] & 0x80)) {
-            keyboard->battery_level = pairing_status_bytes[0] & 0x07;
+            keyboard->battery_level = RF_STATUS_BATTERY(pairing_status_bytes);
             keyboard->led_state     = pairing_status_bytes[1] & ((1 << 0) | (1 << 1) | (1 << 2));
             keyboard->connected     = (pairing_status_bytes[1] >> 3) & 1;
             keyboard->paired        = (pairing_status_bytes[1] >> 4) & 1;
-            keyboard->low_power     = (pairing_status_bytes[1] >> 7) & 1;
             keyboard->rf_link       = ((pairing_status_bytes[1] & ((1 << 5) | (1 << 6))) >> 5);
             if (keyboard->paired) {
                 pairing_paired_now = 1;
