@@ -65,16 +65,15 @@ void    rf_wake_nudge();
 void    rf_fetch_4();
 uint8_t checksum(uint8_t *data, int len);
 
+#define RF_POWER_UP_POLLS 255
+
 void rf_init()
 {
     uint8_t status_bytes[2];
 
-    delay_ms(255);
-    delay_ms(255);
-    delay_ms(255);
-    delay_ms(255);
-    delay_ms(255);
-    delay_ms(255);
+    for (uint8_t polls = RF_POWER_UP_POLLS; polls > 0 && !rf_get_status(status_bytes); polls--) {
+        delay_ms(5);
+    }
 
     for (uint8_t tries = 10; tries > 0; tries--) {
         rf_wake_nudge();
@@ -88,8 +87,6 @@ void rf_init()
     delay_ms(50);
     rf_set_bt_name(RF_SET_NAME_BT3, rf_bt3_name);
     delay_ms(5);
-
-    rf_set_link(RF_MODE_2_4G);
 }
 
 void rf_reassert_link(rf_mode_t link)
@@ -112,6 +109,7 @@ void rf_factory_reset_bonds(void)
     rf_wake();
     delay_ms(200);
     rf_init(); // reload BT names cleared by the wipe + sleep cycle
+    rf_set_link(RF_MODE_2_4G);
     delay_ms(200);
 }
 

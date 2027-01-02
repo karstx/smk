@@ -5,6 +5,7 @@
 #include "keyboard.h"
 #include "layout.h"
 #include "settings.h"
+#include "tick.h"
 #include "debug.h"
 #include "report.h"
 #include "usb.h"
@@ -139,8 +140,8 @@ static bool ul_mode_active;
 static bool reset_mode_active;
 
 #ifdef RF_ENABLED
-#    define LINK_PAIRING_HOLD_TICKS 60000
-static uint16_t link_hold_ticks    = 0;
+#    define LINK_PAIRING_HOLD_SCANS 3000 // 3 s, at one scan per millisecond
+static uint16_t link_hold_start    = 0;
 static uint16_t link_hold_keycode  = 0;
 static bool     link_pairing_armed = false;
 #endif
@@ -232,7 +233,7 @@ bool kb_process_record(uint16_t keycode, bool key_pressed)
                     keyboard_state.connected = 1;
                     keyboard_state.paired    = 1;
                     link_hold_keycode        = keycode;
-                    link_hold_ticks          = 0;
+                    link_hold_start          = tick_scan_count();
                     link_pairing_armed       = true;
                 } else {
                     if (link_hold_keycode == keycode) {
@@ -262,6 +263,13 @@ bool kb_process_record(uint16_t keycode, bool key_pressed)
             return true;
     }
 }
+
+#ifdef RF_ENABLED
+bool kb_is_wired(void)
+{
+    return user_keyboard_state.conn_mode == KEYBOARD_CONN_MODE_USB;
+}
+#endif
 
 void kb_send_report(__xdata report_keyboard_t *report)
 {
@@ -312,9 +320,7 @@ void kb_update()
 #ifdef RF_ENABLED
     if (user_keyboard_state.conn_mode == KEYBOARD_CONN_MODE_RF) {
         if (link_pairing_armed && link_hold_keycode) {
-            if (link_hold_ticks < LINK_PAIRING_HOLD_TICKS) {
-                link_hold_ticks++;
-            } else {
+            if ((uint16_t)(tick_scan_count() - link_hold_start) >= LINK_PAIRING_HOLD_SCANS) {
                 rf_mode_t mode = kb_keycode_to_rf_mode(link_hold_keycode);
                 dprintf("rf link pairing %02x\r\n", mode);
                 keyboard_state.paired    = 0;

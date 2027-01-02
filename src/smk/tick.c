@@ -16,6 +16,8 @@
 static volatile bool    scan_due;
 static volatile uint8_t subframes_since_scan;
 
+static volatile uint16_t scan_count;
+
 void tick_init(void)
 {
     scan_due             = true;
@@ -28,6 +30,19 @@ static void run_matrix_scan(void)
 {
     systick_arm(SYSTICK_SLOT_MATRIX_SCAN);
     matrix_scan_full();
+    scan_count++;
+}
+
+uint16_t tick_scan_count(void)
+{
+    uint16_t count;
+
+    __critical
+    {
+        count = scan_count;
+    }
+
+    return count;
 }
 
 static void run_led_subframe(void)

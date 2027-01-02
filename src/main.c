@@ -83,7 +83,12 @@ void main(void)
     settings_dump();
 #endif
 
-    usb_wait_for_enumeration();
+#ifdef RF_ENABLED
+    if (kb_is_wired())
+#endif
+    {
+        usb_wait_for_enumeration();
+    }
     indicators_start();
 
 #ifdef RF_ENABLED

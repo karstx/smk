@@ -5,6 +5,9 @@
 #include <stdbool.h>
 
 void kb_init();
+#ifdef RF_ENABLED
+bool kb_is_wired(void);
+#endif
 void kb_send_report(__xdata report_keyboard_t *report);
 void kb_send_nkro(__xdata report_nkro_t *report);
 void kb_send_extra(__xdata report_extra_t *report);
