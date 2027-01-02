@@ -5,12 +5,18 @@
 void systick_interrupt_handler(void) __interrupt(_INT_TIMER2);
 void usb_interrupt_handler(void) __interrupt(_INT_USB);
 void int4_interrupt_handler(void) __interrupt(_INT_INT4);
+#if defined(DEBUG_SINK_UART) && defined(RF_UART_ENABLED)
+#    error "DEBUG_SINK_UART and RF_UART_ENABLED both need the EUART"
+#endif
 #ifdef DEBUG_SINK_UART
 void uart_interrupt_handler(void) __interrupt(_INT_EUART0);
 #endif
+#ifdef RF_UART_ENABLED
+void rf_uart_interrupt_handler(void) __interrupt(_INT_EUART0);
+#endif
 void pwm_interrupt_handler(void) __interrupt(_INT_PWM0);
 
-#ifdef DEBUG_SINK_UART
+#if defined(DEBUG_SINK_UART) || defined(RF_UART_ENABLED)
 #    define UNUSED_INTERRUPTS_EUART0(X)
 #else
 #    define UNUSED_INTERRUPTS_EUART0(X) X(euart0, _INT_EUART0, IEN1, _ES0)
