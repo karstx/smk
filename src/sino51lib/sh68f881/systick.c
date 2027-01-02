@@ -3,9 +3,9 @@
 #include "tick.h"
 #include <stdint.h>
 
-// Timer2 input measured at ~262 kHz.
-#define RELOAD_LED_SUBFRAME 0xFF7D // ~0.5 ms
-#define RELOAD_MATRIX_SCAN  0xF7CF // ~8 ms
+// Timer2 takes T2MOD.TCLKP2's default 1/12 prescale, so 1 MHz at a 12 MHz FREQ_SYS.
+#define RELOAD_LED_SUBFRAME 0xFF7D // ~0.13 ms
+#define RELOAD_MATRIX_SCAN  0xF7CF // ~2.1 ms
 
 static void timer2_reload(uint16_t reload)
 {
@@ -14,6 +14,7 @@ static void timer2_reload(uint16_t reload)
     RCAP2L = (uint8_t)(reload & 0xFF);
     TH2    = (uint8_t)(reload >> 8);
     TL2    = (uint8_t)(reload & 0xFF);
+    TF2    = 0; // an overflow since the ISR cleared it would fire this slot right away
     TR2    = 1;
 }
 
@@ -46,7 +47,13 @@ volatile uint16_t systick_ticks;
 
 void systick_interrupt_handler(void) __interrupt(_INT_TIMER2)
 {
+    // page 1 has Timer4 at these addresses, so a tick during a page 1 access would clear the wrong flag.
+    uint8_t saved_page = INSCON;
+    sfr_page_0();
+
     TF2 = 0;
     systick_ticks++;
     tick_dispatch();
+
+    INSCON = saved_page;
 }
