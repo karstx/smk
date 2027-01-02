@@ -25,6 +25,10 @@
 
 #define UL_STATUS_COLS (LED_COLS / 2)
 
+// stock firmware's thresholds, out of 10
+#define BATTERY_LOW  3
+#define BATTERY_HIGH 8
+
 #define BAT_FLASH_SWEEPS 200
 
 #define LED_BRIGHTNESS_DEFAULT 255
@@ -385,17 +389,17 @@ static void led_regen_one()
         }
 #ifdef RF_ENABLED
         else if (!CONN_MODE_SWITCH && (user_settings.battery_indicator_on || battery_flash_sweeps)) {
-            if (keyboard_state.low_power || keyboard_state.battery_level <= 1) {
+            if (keyboard_state.battery_level < BATTERY_LOW) {
                 r = 255;
                 g = 0;
                 b = 0;
-            } else if (keyboard_state.battery_level >= 6) {
+            } else if (keyboard_state.battery_level >= BATTERY_HIGH) {
                 r = 0;
                 g = 255;
                 b = 0;
             } else {
                 r = 255;
-                g = 180;
+                g = 128;
                 b = 0;
             }
         }
