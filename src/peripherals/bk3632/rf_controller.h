@@ -33,4 +33,6 @@ void rf_set_mac_mode_compat(bool is_mac);
 void rf_byte9_set_disable(bool on);
 
 void rf_lock_leds_off(void);
+void rf_power_down(void);
+void rf_allow_idle(void);
 void rf_enable_ack_toggle(void);
