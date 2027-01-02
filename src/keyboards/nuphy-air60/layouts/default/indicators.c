@@ -277,14 +277,14 @@ void indicators_pre_update()
 
 void indicators_render()
 {
-    if (!render_dirty) {
-        return;
+    if (regen_row == 0 && regen_col == 0) {
+        if (!render_dirty) {
+            return;
+        }
+        render_dirty = false; // cleared first: a phase bump mid-repaint re-arms it
     }
-    render_dirty = false; // cleared first: a phase bump mid-render re-arms it
 
-    for (uint8_t i = 0; i < (uint8_t)(LED_SCAN_ROWS * LED_COLS); i++) {
-        led_regen_one();
-    }
+    led_regen_one(); // one LED per call: a whole repaint takes ~32 ms and would hold up key reports
 }
 
 bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
