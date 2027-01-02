@@ -2,11 +2,11 @@ platforms += {
     'sh68f90' : {
         'dir' : meson.current_source_dir(),
         'inc' : include_directories('.'),
-        'example_core' : files('clock.c', 'peripherals.c'),
+        'example_core' : files('clock.c', 'peripherals.c', 'code_holes.c'),
         'example_usbhw' : files('usbhw.c'),
         'example_systick' : files('systick.c'),
         'example_power' : files('power.c', 'extint.c'),
-        'boot_core' : src_flash + files('clock.c', 'peripherals.c'),
+        'boot_core' : src_flash + files('clock.c', 'peripherals.c', 'boot_code_holes.c'),
         'src' : src_flash + files(
             'clock.c',
             'diag_info.c',
@@ -15,6 +15,7 @@ platforms += {
             'power.c',
             'extint.c',
             'systick.c',
+            'code_holes.c',
         ) + src_pwm,
         'flash_size' : 65536,
         'bootloader_size' : 4096,
