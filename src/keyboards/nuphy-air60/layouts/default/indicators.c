@@ -421,7 +421,7 @@ static void led_regen_one()
                         break;
                     case FX_RADIAL:
                     default: {
-                        uint8_t d = (regen_col < (LED_COLS / 2)) ? (uint8_t)((LED_COLS / 2 - 1) - regen_col) : (uint8_t)(regen_col - LED_COLS / 2);
+                        uint8_t d = (uint8_t)(regen_col - UL_STATUS_COLS);
                         h         = (uint8_t)((uint8_t)(d * 36) + ul_phase);
                         break;
                     }
