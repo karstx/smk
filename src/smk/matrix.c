@@ -13,8 +13,16 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
+#ifndef MATRIX_SETTLE_US
+#    define MATRIX_SETTLE_US 10
+#endif
+
 #ifndef MATRIX_RESAMPLE_US
 #    define MATRIX_RESAMPLE_US 10
+#endif
+
+#ifndef MATRIX_DEBOUNCE_SCANS
+#    define MATRIX_DEBOUNCE_SCANS 0
 #endif
 
 typedef uint8_t matrix_col_t;
@@ -23,6 +31,11 @@ matrix_col_t matrix[MATRIX_COLS];
 matrix_col_t matrix_previous[MATRIX_COLS];
 
 volatile bool matrix_updated;
+
+#if MATRIX_DEBOUNCE_SCANS > 0
+static matrix_col_t debounce_locked[MATRIX_COLS];
+static uint8_t      debounce_left[MATRIX_COLS];
+#endif
 
 static volatile bool hold_presses;
 
@@ -117,6 +130,24 @@ static void process_key_state(uint8_t row, uint8_t col, bool pressed)
     send_keycode(qcode, pressed);
 }
 
+#if MATRIX_DEBOUNCE_SCANS > 0
+// a change is taken at once, then that key is ignored until its contacts have settled
+static matrix_col_t debounce_col(uint8_t col, matrix_col_t sample)
+{
+    const matrix_col_t current = matrix[col];
+    const matrix_col_t changes = (uint8_t)((sample ^ current) & (uint8_t)~debounce_locked[col]);
+
+    if (changes) {
+        debounce_locked[col] |= changes;
+        debounce_left[col] = MATRIX_DEBOUNCE_SCANS;
+    } else if (debounce_left[col] && --debounce_left[col] == 0) {
+        debounce_locked[col] = 0;
+    }
+
+    return current ^ changes;
+}
+#endif
+
 void matrix_scan_full(void)
 {
     indicators_pwm_disable();
@@ -129,7 +160,7 @@ void matrix_scan_full(void)
     for (uint8_t col = 0; col < MATRIX_COLS; col++) {
         user_matrix_col_select(col);
 
-        delay_us(10); // let the row lines settle before sampling
+        delay_us(MATRIX_SETTLE_US); // let the row lines settle before sampling
         const uint8_t sample1 = user_matrix_read_rows();
 #if MATRIX_RESAMPLE_US > 0
         delay_us(MATRIX_RESAMPLE_US);
@@ -137,7 +168,15 @@ void matrix_scan_full(void)
         const uint8_t sample2 = user_matrix_read_rows();
 
         if (sample1 == sample2) {
+#if MATRIX_DEBOUNCE_SCANS > 0
+            matrix_col_t pressed = (uint8_t)~sample1;
+            if (debounce_left[col] || pressed != matrix[col]) {
+                pressed = debounce_col(col, pressed);
+            }
+            matrix[col] = hold_presses ? (matrix[col] | pressed) : pressed;
+#else
             matrix[col] = hold_presses ? (matrix[col] | (uint8_t)~sample1) : (uint8_t)~sample1;
+#endif
         }
 
         user_matrix_col_deselect(col);
