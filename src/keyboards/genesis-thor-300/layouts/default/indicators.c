@@ -18,14 +18,29 @@ static uint8_t led_frame;
 // the columns are plain outputs, not PWM channels, so a subframe can only light an LED or not: anything at or above this shows.
 #define LED_ON_THRESHOLD 0x80u
 
+// led_effect_mono() is a triangle that passes the threshold for indexes 64 to 191; shifting those up by 64 puts them in the top half
+#define LED_ON_BIAS 64u
+
 #include LED_GEOMETRY_HEADER
 _Static_assert(LED_GEOMETRY_ROWS == LED_ROWS && LED_GEOMETRY_COLS == LED_COLS, "generated LED geometry size does not match the key matrix");
-static __xdata uint8_t led_fb[LED_ROWS][LED_COLS];
+// per column, the anodes to raise: kept ready so a subframe only has to drive them
+static uint8_t led_anodes[LED_COLS];
 
 static uint8_t led_col;
 static uint8_t led_phase;
+static uint8_t frames_since_phase;
 static uint8_t regen_row;
 static uint8_t regen_col;
+
+// where each LED sits in the current effect, so that a repaint only has to add the phase
+static uint8_t led_offsets[LED_COLS][LED_ROWS];
+static uint8_t placed_effect;
+static uint8_t render_phase;
+static bool    placing;
+
+static volatile bool render_dirty;
+
+#define FRAMES_PER_PHASE 6
 
 // one column low with up to six anodes high; both pages are forced because on page 1 the P1 anodes are P6.
 static void led_blank(void)
@@ -61,21 +76,66 @@ static void led_drive(uint8_t col, uint8_t anodes)
     INSCON = saved_page;
 }
 
-// one effect evaluation per subframe: six, one per row, does not fit and starves the USB interrupt.
-static void led_regen_one(void)
+static void led_place_one(void)
 {
-    uint8_t v;
-    if (led_effect_mono((led_effect_t)user_settings.led_effect, regen_row, regen_col, led_phase, &v)) {
-        led_fb[regen_row][regen_col] = v;
+    led_offsets[regen_col][regen_row] = led_effect_index((led_effect_t)placed_effect, regen_row, regen_col, LED_ON_BIAS);
+
+    if (++regen_row >= LED_ROWS) {
+        regen_row = 0;
+        if (++regen_col >= LED_COLS) {
+            regen_col = 0;
+            placing   = false;
+        }
     }
+}
+
+static void led_render_column(void)
+{
+    uint8_t anodes = 0;
+
+    if (placed_effect == FX_SOLID) {
+        anodes = (uint8_t)((1u << LED_ROWS) - 1);
+    } else {
+        const __xdata uint8_t *offset = &led_offsets[regen_col][LED_ROWS - 1];
+        uint8_t                row    = LED_ROWS;
+        do {
+            anodes <<= 1;
+            if ((uint8_t)(*offset-- + render_phase) & LED_ON_THRESHOLD) {
+                anodes |= 1;
+            }
+        } while (--row);
+    }
+
+    led_anodes[regen_col] = anodes;
 
     if (++regen_col >= LED_COLS) {
         regen_col = 0;
-        if (++regen_row >= LED_ROWS) {
-            regen_row = 0;
-            led_phase = (uint8_t)(led_phase + led_speeds[user_settings.led_speed]);
-        }
     }
+}
+
+// one LED or column per call, so a repaint never holds up key reports
+void indicators_render(void)
+{
+    if (placing) {
+        led_place_one();
+        return;
+    }
+
+    if (regen_col == 0) {
+        if (placed_effect != user_settings.led_effect) {
+            placed_effect = user_settings.led_effect;
+            placing       = placed_effect < FX_SOLID;
+            render_dirty  = true;
+            return;
+        }
+        if (!render_dirty) {
+            return;
+        }
+        render_dirty = false; // cleared first: a phase bump mid-repaint re-arms it
+        render_phase = led_phase;
+    }
+
+    led_render_column();
 }
 
 void indicators_start(void)
@@ -85,6 +145,11 @@ void indicators_start(void)
     regen_row = 0;
     regen_col = 0;
     led_frame = 0;
+
+    frames_since_phase = 0;
+    render_dirty       = true;
+    placed_effect      = FX_OFF;
+    placing            = false;
 
     user_settings.led_effect = FX_RADIAL;
     settings_load();
@@ -174,20 +239,8 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
         return false;
     }
 
-    uint8_t anodes = 0;
-
     // dark dither frames still advance the column and the animation, or lower brightness would also slow the effect.
-    if (led_frame <= user_settings.led_brightness) {
-        for (uint8_t row = 0; row < LED_ROWS; row++) {
-            if (led_fb[row][led_col] >= LED_ON_THRESHOLD) {
-                anodes |= (uint8_t)(1u << row);
-            }
-        }
-    }
-
-    led_regen_one();
-
-    led_drive(led_col, anodes);
+    led_drive(led_col, (led_frame <= user_settings.led_brightness) ? led_anodes[led_col] : 0);
 
     bool wrapped = false;
     if (++led_col >= LED_COLS) {
@@ -195,6 +248,11 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
         wrapped = true;
         if (++led_frame >= LED_BRIGHTNESS_LEVELS) {
             led_frame = 0;
+        }
+        if (++frames_since_phase >= FRAMES_PER_PHASE) {
+            frames_since_phase = 0;
+            led_phase          = (uint8_t)(led_phase + led_speeds[user_settings.led_speed]);
+            render_dirty       = true;
         }
     }
 

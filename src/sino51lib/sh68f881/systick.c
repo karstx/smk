@@ -4,8 +4,8 @@
 #include <stdint.h>
 
 // Timer2 counts at 2 MHz, measured against USB frames.
-#define RELOAD_LED_SUBFRAME 0xFF7D // ~66 us
-#define RELOAD_MATRIX_SCAN  0xF7CF // ~1.05 ms
+#define RELOAD_LED_SUBFRAME 0xFF7C // 65536 - 132, 66 us
+#define RELOAD_MATRIX_SCAN  0xFF38 // 65536 - 200, 100 us; the sweep overruns it
 
 static void timer2_reload(uint16_t reload)
 {

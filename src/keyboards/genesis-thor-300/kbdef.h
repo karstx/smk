@@ -49,8 +49,12 @@
 
 extern const __code uint8_t kb_col_masks[MATRIX_COLS];
 
-// one column lights per subframe, so a whole frame is MATRIX_COLS of them.
-#define LED_SUBFRAMES_PER_SCAN MATRIX_COLS
+// one column lights per subframe, so an LED frame is MATRIX_COLS of them and spans several scans.
+#define LED_SUBFRAMES_PER_SCAN 7
+
+#define MATRIX_SETTLE_US      5
+#define MATRIX_RESAMPLE_US    0
+#define MATRIX_DEBOUNCE_SCANS 5
 
 // backlight anode pin bits, driven high one at a time, R0-R2 on page 0 and R3-R5 on page 1.
 #define LED_R0_P1_0 _P1_0
