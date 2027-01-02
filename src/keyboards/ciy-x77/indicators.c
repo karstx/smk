@@ -29,8 +29,27 @@ static __xdata uint8_t led_fb[LED_COLS][LED_ROWS][3];
 static uint8_t led_col;
 static uint8_t led_group;
 static uint8_t led_phase;
-static uint8_t regen_row;
+static uint8_t frames_since_phase;
+
+static const __xdata uint8_t *led_next; // the nine duties the next subframe shows; led_fb is laid out in that order
+
+// where each LED sits in the current effect, and every wheel colour at the current brightness: a repaint is then only lookups
+static uint8_t led_offsets[LED_COLS][LED_ROWS];
+static uint8_t led_colors[256][3];
+static uint8_t placed_effect;
+static uint8_t colored_brightness;
+
 static uint8_t regen_col;
+static uint8_t color_index;
+static uint8_t render_base;
+static bool    placing;
+static bool    coloring;
+
+static volatile bool render_dirty;
+
+#define FRAMES_PER_PHASE 3
+
+#define COLORS_PER_CALL 4
 
 // the nine compare channels, in the order the per-column table lists them: three rows of
 // blue, green, red. Group 0 drives rows 0-2 and group 1 rows 3-5.
@@ -42,30 +61,51 @@ static uint8_t regen_col;
 // P7.0 gates the backlight supply and is active low; left high nothing lights at all.
 #define LED_SUPPLY_P7_0 _P7_0
 
+static __data uint8_t led_duty[PCA_CHANNELS];
+
+// asm: SDCC spills DPTR on every pass of this loop, and it runs in every subframe
+static void led_load_duty(const __xdata uint8_t *fb) __naked
+{
+    (void)fb; // arrives in DPTR
+    // clang-format off
+    __asm
+        mov     r0, #_led_duty
+        mov     r7, #PCA_CHANNELS
+00001$:
+        movx    a, @dptr
+        mov     @r0, a
+        inc     dptr
+        inc     r0
+        djnz    r7, 00001$
+        ret
+    __endasm;
+    // clang-format on
+}
+
 // the nine channels in the order the hardware lays them out: three consecutive rows, each
 // blue, green then red.
-static void pca_load(const __xdata uint8_t *bgr0, const __xdata uint8_t *bgr1, const __xdata uint8_t *bgr2)
+static void pca_load(void)
 {
     pca_hold();
 
     P1CPH0 = 0;
-    P1CPL0 = bgr0[0];
+    P1CPL0 = led_duty[0];
     P1CPH1 = 0;
-    P1CPL1 = bgr0[1];
+    P1CPL1 = led_duty[1];
     P1CPH2 = 0;
-    P1CPL2 = bgr0[2];
+    P1CPL2 = led_duty[2];
     P2CPH0 = 0;
-    P2CPL0 = bgr1[0];
+    P2CPL0 = led_duty[3];
     P2CPH1 = 0;
-    P2CPL1 = bgr1[1];
+    P2CPL1 = led_duty[4];
     P3CPH0 = 0;
-    P3CPL0 = bgr1[2];
+    P3CPL0 = led_duty[5];
     P3CPH1 = 0;
-    P3CPL1 = bgr2[0];
+    P3CPL1 = led_duty[6];
     P0CPH1 = 0;
-    P0CPL1 = bgr2[1];
+    P0CPL1 = led_duty[7];
     P0CPH0 = 0;
-    P0CPL0 = bgr2[2];
+    P0CPL0 = led_duty[8];
 
     pca_release();
 }
@@ -97,8 +137,15 @@ void indicators_start(void)
     led_col   = 0;
     led_group = 0;
     led_phase = 0;
-    regen_row = 0;
     regen_col = 0;
+
+    led_next           = led_fb[0][0];
+    frames_since_phase = 0;
+    placing            = false;
+    coloring           = false;
+    placed_effect      = FX_OFF;
+    colored_brightness = LED_BRIGHTNESS_LEVELS;
+    render_dirty       = true;
 
     user_settings.led_effect = FX_RADIAL;
     settings_load();
@@ -180,46 +227,96 @@ void indicators_factory_reset(void)
     settings_save();
 }
 
-// as led_effect_rgb, but with the board's colour offset folded into the wheel index so the
-// colour keys shift the whole animation round the wheel. FX_SOLID stays white.
-static bool effect_rgb(uint8_t row, uint8_t col, uint8_t bright, uint8_t out[3])
+static void led_color_some(void)
 {
-    const led_effect_t fx = (led_effect_t)user_settings.led_effect;
+    const uint8_t bright = led_brightness_scale[colored_brightness];
 
-    if (fx >= FX_OFF) {
-        return false;
-    }
-    if (fx == FX_SOLID) {
-        out[0] = out[1] = out[2] = bright;
-        return true;
-    }
+    for (uint8_t i = 0; i < COLORS_PER_CALL; i++) {
+        uint8_t rgb[3];
+        led_color_wheel(color_index, rgb);
 
-    led_color_wheel((uint8_t)(led_effect_index(fx, row, col, led_phase) + user_settings.led_color), out);
-    out[0] = (uint8_t)(((uint16_t)out[0] * bright) >> 8);
-    out[1] = (uint8_t)(((uint16_t)out[1] * bright) >> 8);
-    out[2] = (uint8_t)(((uint16_t)out[2] * bright) >> 8);
-    return true;
+        __xdata uint8_t *bgr = led_colors[color_index];
+        bgr[0]               = (uint8_t)(((uint16_t)rgb[2] * bright) >> 8);
+        bgr[1]               = (uint8_t)(((uint16_t)rgb[1] * bright) >> 8);
+        bgr[2]               = (uint8_t)(((uint16_t)rgb[0] * bright) >> 8);
+
+        if (++color_index == 0) {
+            coloring = false;
+            return;
+        }
+    }
 }
 
-// Re-evaluating the effect is by far the most expensive thing here, so it runs from the
-// main loop rather than the subframe interrupt: at a 0.25 ms subframe it does not fit in
-// the interrupt, and overrunning it starves USB until the device stops enumerating.
-static void led_regen_one(void)
+static void led_place_column(void)
 {
-    uint8_t rgb[3];
-    if (effect_rgb(regen_row, regen_col, led_brightness_scale[user_settings.led_brightness], rgb)) {
-        led_fb[regen_col][regen_row][0] = rgb[2]; // blue
-        led_fb[regen_col][regen_row][1] = rgb[1]; // green
-        led_fb[regen_col][regen_row][2] = rgb[0]; // red
+    for (uint8_t row = 0; row < LED_ROWS; row++) {
+        led_offsets[regen_col][row] = led_effect_index((led_effect_t)placed_effect, row, regen_col, 0);
     }
 
     if (++regen_col >= LED_COLS) {
         regen_col = 0;
-        if (++regen_row >= LED_ROWS) {
-            regen_row = 0;
-            led_phase = (uint8_t)(led_phase + led_speeds[user_settings.led_speed]);
+        placing   = false;
+    }
+}
+
+static void led_render_column(void)
+{
+    __xdata uint8_t *dst = led_fb[regen_col][0];
+
+    if (placed_effect == FX_SOLID) {
+        const uint8_t bright = led_brightness_scale[colored_brightness];
+        for (uint8_t i = 0; i < LED_ROWS * 3; i++) {
+            *dst++ = bright;
+        }
+    } else {
+        const __xdata uint8_t *offset = led_offsets[regen_col];
+        for (uint8_t row = 0; row < LED_ROWS; row++) {
+            const __xdata uint8_t *bgr = led_colors[(uint8_t)(*offset++ + render_base)];
+            *dst++                     = *bgr++;
+            *dst++                     = *bgr++;
+            *dst++                     = *bgr;
         }
     }
+
+    if (++regen_col >= LED_COLS) {
+        regen_col = 0;
+    }
+}
+
+// a small piece per call, from the main loop, so a repaint never holds up key reports
+static void led_render_step(void)
+{
+    if (coloring) {
+        led_color_some();
+        return;
+    }
+    if (placing) {
+        led_place_column();
+        return;
+    }
+
+    if (regen_col == 0) {
+        if (colored_brightness != user_settings.led_brightness) {
+            colored_brightness = user_settings.led_brightness;
+            color_index        = 0;
+            coloring           = true;
+            render_dirty       = true;
+            return;
+        }
+        if (placed_effect != user_settings.led_effect) {
+            placed_effect = user_settings.led_effect;
+            placing       = placed_effect < FX_SOLID;
+            render_dirty  = true;
+            return;
+        }
+        if (!render_dirty) {
+            return;
+        }
+        render_dirty = false; // cleared first: a phase bump mid-repaint re-arms it
+        render_base  = (uint8_t)(led_phase + user_settings.led_color);
+    }
+
+    led_render_column();
 }
 
 void indicators_pwm_disable(void)
@@ -250,16 +347,14 @@ static void led_drive(uint8_t col, uint8_t group)
     P4           = p4;
 }
 
-// deliberately not restoring the drive here: the next subframe tick is a quarter of a
-// millisecond away and lights the *next* cell, whereas relighting the last one would give
+// deliberately not restoring the drive here: the next subframe tick follows the sweep right
+// away and lights the *next* cell, whereas relighting the last one would give
 // that single cell the whole scan slot on top of its own subframe and leave it visibly
 // brighter than its neighbours.
 void indicators_pwm_enable(void) {}
 
-void indicators_pre_update(void)
-{
-    indicators_pwm_disable();
-}
+// the blanking waits until the next duties are in hand, so the previous subframe stays lit meanwhile
+void indicators_pre_update(void) {}
 
 bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
 {
@@ -267,14 +362,18 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
     (void)keyboard;
 
     if (user_settings.led_effect >= FX_OFF) {
+        indicators_pwm_disable();
         return false;
     }
 
-    const uint8_t base = (uint8_t)(led_group * LED_GROUP_ROWS);
+    led_load_duty(led_next);
+    led_next += PCA_CHANNELS;
+
+    indicators_pwm_disable();
 
     uint8_t saved_page = INSCON;
     sfr_page_1();
-    pca_load(led_fb[led_col][base], led_fb[led_col][base + 1], led_fb[led_col][base + 2]);
+    pca_load();
     INSCON = saved_page;
 
     // one column low, then the group enable, so the drive settles before anything lights
@@ -284,8 +383,14 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
     if (++led_group >= LED_GROUPS) {
         led_group = 0;
         if (++led_col >= LED_COLS) {
-            led_col = 0;
-            wrapped = true;
+            led_col  = 0;
+            led_next = led_fb[0][0];
+            wrapped  = true;
+            if (++frames_since_phase >= FRAMES_PER_PHASE) {
+                frames_since_phase = 0;
+                led_phase          = (uint8_t)(led_phase + led_speeds[user_settings.led_speed]);
+                render_dirty       = true;
+            }
         }
     }
 
@@ -305,7 +410,7 @@ void indicators_post_update(void) {}
 void indicators_render(void)
 {
     if (user_settings.led_effect < FX_OFF) {
-        led_regen_one();
+        led_render_step();
     }
 
     uint8_t state = keyboard_state.led_state;

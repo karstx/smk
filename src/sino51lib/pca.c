@@ -5,7 +5,7 @@
 #    error "pca.c: this part has no PCA block, see its pca_hw.h"
 #endif
 
-#define PCA_CMD_RUN  0x02u
+#define PCA_CMD_RUN  0x01u // 6 MHz, a 42.7 us period
 #define PCA_CPM_PWM  0xD8u
 #define PCA_CPM_HOLD 0xD0u
 

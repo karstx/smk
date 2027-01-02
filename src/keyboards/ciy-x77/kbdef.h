@@ -53,8 +53,12 @@ extern const __code uint8_t kb_col_masks[MATRIX_COLS];
 #define KB_P4_IDLE 0xC2u
 extern uint8_t kb_p4_shadow;
 
-// a column is lit for both row groups before the next one, so a frame is twice the columns.
-#define LED_SUBFRAMES_PER_SCAN (MATRIX_COLS * 2)
+// a column is lit for both row groups before the next one, so an LED frame is twice the columns and spans several scans.
+#define LED_SUBFRAMES_PER_SCAN 5
+
+#define MATRIX_BOARD_SWEEP
+#define MATRIX_SETTLE_US      5 // the slowest row recovers in about 2 us, measured
+#define MATRIX_DEBOUNCE_SCANS 5
 
 // USB pin bits
 #define USB_DM_P2_6 _P2_6

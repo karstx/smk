@@ -6,6 +6,7 @@ keyboards += {
         'src' : files(
             'indicators.c',
             'user_matrix.c',
+            'user_matrix_sweep.c',
             'user_init.c',
             'user_sleep.c',
             'kb.c',
