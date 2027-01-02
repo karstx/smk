@@ -5,9 +5,35 @@
 #include "bb_spi.h"
 
 #define MAGIC_BYTE 0xaa
-#define CMD_REPORT 0x02
 
-#define RF_STATUS_BATTERY(s) (uint8_t)((((s)[0] & 0x07) << 1) | ((s)[1] >> 7)) // 0..10, split across both bytes
+// Frames the radio acts on; it drops any frame of 4 bytes or fewer.
+typedef enum {
+    RF_CMD_SELECT_SLOT   = 0x01,
+    RF_CMD_KEY_REPORT    = 0x02,
+    RF_CMD_BOOT_ACTION   = 0x03,
+    RF_CMD_REBOOT        = 0x04,
+    RF_CMD_EXTRA_REPORT  = 0x05,
+    RF_CMD_STANDBY       = 0x06,
+    RF_CMD_STANDBY_LEDS  = 0x07,
+    RF_CMD_SET_NAME      = 0x08,
+    RF_CMD_POWER_DOWN    = 0x09,
+    RF_CMD_GET_STATUS    = 0x0a,
+    RF_CMD_LOCK_LEDS_OFF = 0x0b,
+    RF_CMD_ACK_TOGGLE    = 0x0c
+} rf_cmd_t;
+
+// One-shot actions the radio runs on its next boot; RF_CMD_BOOT_ACTION reboots it at once.
+typedef enum {
+    RF_BOOT_24G_DEFAULT_ADDRESS = 0x00,
+    RF_BOOT_BT_PAIRING_A        = 0x01,
+    RF_BOOT_FACTORY_RESET       = 0x02,
+    RF_BOOT_RF_TEST             = 0x03,
+    RF_BOOT_BT_PAIRING_B        = 0x04
+} rf_boot_action_t;
+
+// Set once the radio has seen RF_CMD_ACK_TOGGLE since its last reset; without it ACK never moves.
+#define RF_STATUS0_ACK_TOGGLE 0x80
+#define RF_STATUS_BATTERY(s)  (uint8_t)((((s)[0] & 0x07) << 1) | ((s)[1] >> 7)) // 0..10, split across both bytes
 
 typedef enum {
     RF_PAIRING_OFF = 0x00,
@@ -53,15 +79,13 @@ bool    rf_get_status(uint8_t status_bytes[2]);
 void    rf_set_link_mode(uint8_t mode, uint8_t pairing);
 bool    rf_send_kro_report(uint8_t *buffer);
 void    rf_send_nkro_report(uint8_t mods, __xdata uint8_t *nkro_buffer);
-void    rf_cmd_03(uint8_t param);
-void    rf_cmd_04();
+void    rf_boot_action(rf_boot_action_t action);
 void    rf_send_consumer_system(uint16_t consumer, uint16_t system);
-void    rf_cmd_06(uint8_t param);
-void    rf_sleep(uint8_t param);
+void    rf_set_standby(uint8_t param);
 void    rf_set_bt_name(uint8_t type, char *name);
 void    rf_query_status();
-void    rf_wake();
-void    rf_wake_nudge();
+void    rf_lock_leds_off();
+void    rf_enable_ack_toggle();
 void    rf_fetch_4();
 uint8_t checksum(uint8_t *data, int len);
 
@@ -76,9 +100,9 @@ void rf_init()
     }
 
     for (uint8_t tries = 10; tries > 0; tries--) {
-        rf_wake_nudge();
+        rf_enable_ack_toggle();
         delay_ms(tries);
-        if (rf_get_status(status_bytes) && (status_bytes[0] & 0x80)) {
+        if (rf_get_status(status_bytes) && (status_bytes[0] & RF_STATUS0_ACK_TOGGLE)) {
             break;
         }
     }
@@ -96,19 +120,15 @@ void rf_reassert_link(rf_mode_t link)
     rf_set_link_mode((uint8_t)link, 0);
 }
 
-// Wipe all BT bonds / factory reset. Destructive: tears down BLE advertising
-// and committed BT names, so rf_init must re-run afterwards. Recovers a BK3632
+// The radio erases its pairing records and saved slot (the 2.4G dongle address and the
+// BT names survive) and reboots, so rf_init must re-run afterwards. Recovers a BK3632
 // that's accumulated bad BLE state across repeated failed pairings (rotating-MAC
 // advertising the host can't pair against because SMP keeps timing out).
 void rf_factory_reset_bonds(void)
 {
-    rf_cmd_03(2); // wipe stored bonds
-    delay_ms(200);
-    rf_sleep(0);
-    delay_ms(100);
-    rf_wake();
-    delay_ms(200);
-    rf_init(); // reload BT names cleared by the wipe + sleep cycle
+    rf_boot_action(RF_BOOT_FACTORY_RESET);
+    delay_ms(500);
+    rf_init();
     rf_set_link(RF_MODE_2_4G);
     delay_ms(200);
 }
@@ -178,8 +198,8 @@ bool rf_update_keyboard_state(keyboard_state_t *keyboard)
         return false; // no fresh status - leave keyboard_state untouched
     }
 
-    if (!(status_bytes[0] & 0x80)) {
-        rf_wake_nudge();
+    if (!(status_bytes[0] & RF_STATUS0_ACK_TOGGLE)) {
+        rf_enable_ack_toggle();
     }
 
     const uint8_t old_battery_level = keyboard->battery_level;
@@ -246,9 +266,9 @@ void rf_set_link(rf_mode_t link)
 
 void rf_apply_usb_mode(void)
 {
-    rf_cmd_06(1);
+    rf_set_standby(1);
     delay_ms(20);
-    rf_cmd_06(1);
+    rf_set_standby(1);
 }
 
 static bool lazy_init_pending;
@@ -288,9 +308,9 @@ void rf_set_link_pairing(rf_mode_t link, __xdata keyboard_state_t *keyboard)
     pairing_paired_now = 0;
     delay_ms(100);
     for (uint8_t tries = 10; tries > 0; tries--) {
-        rf_wake_nudge();
+        rf_enable_ack_toggle();
         delay_ms(10);
-        if (rf_get_status(pairing_status_bytes) && (pairing_status_bytes[0] & 0x80)) {
+        if (rf_get_status(pairing_status_bytes) && (pairing_status_bytes[0] & RF_STATUS0_ACK_TOGGLE)) {
             keyboard->battery_level = RF_STATUS_BATTERY(pairing_status_bytes);
             keyboard->led_state     = pairing_status_bytes[1] & ((1 << 0) | (1 << 1) | (1 << 2));
             keyboard->connected     = (pairing_status_bytes[1] >> 3) & 1;
@@ -321,13 +341,13 @@ bool rf_get_status(uint8_t status_bytes[2])
     rf_fetch_4();
 
     if (rf_tx_buf[0] != 0xBB) {
-        rf_wake_nudge();
+        rf_enable_ack_toggle();
         return false;
     }
 
     uint8_t expected_sum = checksum(rf_tx_buf + 2, len - 2);
     if (rf_tx_buf[1] != expected_sum) {
-        rf_wake_nudge();
+        rf_enable_ack_toggle();
         return false;
     }
 
@@ -365,7 +385,7 @@ void rf_set_link_mode(uint8_t mode, uint8_t pairing)
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x01;
+    rf_tx_buf[2] = RF_CMD_SELECT_SLOT;
     rf_tx_buf[3] = pairing;
     rf_tx_buf[4] = mode;
 
@@ -400,7 +420,7 @@ bool rf_send_kro_report(uint8_t *buffer)
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = CMD_REPORT;
+    rf_tx_buf[2] = RF_CMD_KEY_REPORT;
     rf_tx_buf[3] = buffer[0];
     rf_tx_buf[4] = buffer[1];
     rf_tx_buf[5] = buffer[2];
@@ -436,7 +456,7 @@ void rf_send_nkro_report(uint8_t mods, __xdata uint8_t *nkro_buffer)
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = CMD_REPORT;
+    rf_tx_buf[2] = RF_CMD_KEY_REPORT;
     rf_tx_buf[3] = mods;
 
     rf_tx_buf[4] = 0x00;
@@ -487,32 +507,19 @@ void rf_send_nkro_report(uint8_t mods, __xdata uint8_t *nkro_buffer)
     kro_prev_active = active;
 }
 
-void rf_cmd_03(uint8_t param)
+void rf_boot_action(rf_boot_action_t action)
 {
     const uint8_t len = 6;
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x03;
-    rf_tx_buf[3] = param;
+    rf_tx_buf[2] = RF_CMD_BOOT_ACTION;
+    rf_tx_buf[3] = action;
     rf_tx_buf[4] = 0x00;
 
     rf_tx_buf[len - 1] = checksum(rf_tx_buf, len - 1);
 
     bb_spi_xfer(rf_tx_buf, 6);
-}
-
-void rf_cmd_04()
-{
-    const uint8_t len = 4;
-
-    rf_tx_buf[0] = MAGIC_BYTE;
-    rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x04;
-
-    rf_tx_buf[len - 1] = checksum(rf_tx_buf, 3);
-
-    bb_spi_xfer(rf_tx_buf, 4);
 }
 
 void rf_send_consumer_system(uint16_t consumer, uint16_t system)
@@ -521,7 +528,7 @@ void rf_send_consumer_system(uint16_t consumer, uint16_t system)
 
     rf_tx_buf[0]  = MAGIC_BYTE;
     rf_tx_buf[1]  = len - 3;
-    rf_tx_buf[2]  = 0x05;
+    rf_tx_buf[2]  = RF_CMD_EXTRA_REPORT;
     rf_tx_buf[3]  = 0x00;
     rf_tx_buf[4]  = 0x00;
     rf_tx_buf[5]  = 0x00;
@@ -538,13 +545,14 @@ void rf_send_consumer_system(uint16_t consumer, uint16_t system)
     rf_send_or_retry(rf_tx_buf, len);
 }
 
-void rf_cmd_06(uint8_t param) // 0x00 or 0x01
+// Persistent: the radio stays off across power cycles until a slot is selected. 0 is ignored.
+void rf_set_standby(uint8_t param)
 {
     const uint8_t len = 6;
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x06;
+    rf_tx_buf[2] = RF_CMD_STANDBY;
     rf_tx_buf[3] = param;
     rf_tx_buf[4] = 0x00;
 
@@ -553,28 +561,14 @@ void rf_cmd_06(uint8_t param) // 0x00 or 0x01
     bb_spi_xfer(rf_tx_buf, len);
 }
 
-void rf_sleep(uint8_t param)
-{
-    const uint8_t len = 6;
-
-    rf_tx_buf[0] = MAGIC_BYTE;
-    rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x07;
-    rf_tx_buf[3] = param;
-    rf_tx_buf[4] = 0x00;
-
-    rf_tx_buf[len - 1] = checksum(rf_tx_buf, len - 1);
-
-    bb_spi_xfer(rf_tx_buf, len);
-}
-
+// The radio only reads the name when it reboots, which starting to pair makes it do.
 void rf_set_bt_name(uint8_t type, char *name)
 {
     const uint8_t len = 32;
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x08;
+    rf_tx_buf[2] = RF_CMD_SET_NAME;
     rf_tx_buf[3] = type;
 
     uint8_t name_len = 0;
@@ -595,7 +589,6 @@ void rf_set_bt_name(uint8_t type, char *name)
 
     bb_spi_xfer(rf_tx_buf, len);
     delay_ms(20);
-    rf_cmd_04();
 }
 
 void rf_query_status()
@@ -604,7 +597,7 @@ void rf_query_status()
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x0a;
+    rf_tx_buf[2] = RF_CMD_GET_STATUS;
     rf_tx_buf[3] = 0x00;
     rf_tx_buf[4] = 0x00;
 
@@ -613,13 +606,13 @@ void rf_query_status()
     bb_spi_xfer(rf_tx_buf, len);
 }
 
-void rf_wake()
+void rf_lock_leds_off()
 {
     const uint8_t len = 6;
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x0b;
+    rf_tx_buf[2] = RF_CMD_LOCK_LEDS_OFF;
     rf_tx_buf[3] = 0x00;
     rf_tx_buf[4] = 0x00;
 
@@ -628,13 +621,13 @@ void rf_wake()
     bb_spi_xfer(rf_tx_buf, len);
 }
 
-void rf_wake_nudge()
+void rf_enable_ack_toggle()
 {
     const uint8_t len = 6;
 
     rf_tx_buf[0] = MAGIC_BYTE;
     rf_tx_buf[1] = len - 3;
-    rf_tx_buf[2] = 0x0c;
+    rf_tx_buf[2] = RF_CMD_ACK_TOGGLE;
     rf_tx_buf[3] = 0x00;
     rf_tx_buf[4] = 0x00;
 
