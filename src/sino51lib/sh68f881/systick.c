@@ -3,9 +3,9 @@
 #include "tick.h"
 #include <stdint.h>
 
-// Timer2 takes T2MOD.TCLKP2's default 1/12 prescale, so 1 MHz at a 12 MHz FREQ_SYS.
-#define RELOAD_LED_SUBFRAME 0xFF7D // ~0.13 ms
-#define RELOAD_MATRIX_SCAN  0xF7CF // ~2.1 ms
+// Timer2 counts at 2 MHz, measured against USB frames.
+#define RELOAD_LED_SUBFRAME 0xFF7D // ~66 us
+#define RELOAD_MATRIX_SCAN  0xF7CF // ~1.05 ms
 
 static void timer2_reload(uint16_t reload)
 {
