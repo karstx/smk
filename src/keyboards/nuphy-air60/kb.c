@@ -140,7 +140,7 @@ static bool ul_mode_active;
 static bool reset_mode_active;
 
 #ifdef RF_ENABLED
-#    define LINK_PAIRING_HOLD_SCANS 3000 // 3 s, at one scan per millisecond
+#    define LINK_PAIRING_HOLD_SCANS 3300 // 3 s, at ~1100 scans per second
 static uint16_t link_hold_start    = 0;
 static uint16_t link_hold_keycode  = 0;
 static bool     link_pairing_armed = false;

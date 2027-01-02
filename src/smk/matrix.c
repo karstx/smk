@@ -13,6 +13,10 @@
 #include <stdlib.h>
 #include <stdbool.h>
 
+#ifndef MATRIX_RESAMPLE_US
+#    define MATRIX_RESAMPLE_US 10
+#endif
+
 typedef uint8_t matrix_col_t;
 
 matrix_col_t matrix[MATRIX_COLS];
@@ -127,7 +131,9 @@ void matrix_scan_full(void)
 
         delay_us(10); // let the row lines settle before sampling
         const uint8_t sample1 = user_matrix_read_rows();
-        delay_us(10);
+#if MATRIX_RESAMPLE_US > 0
+        delay_us(MATRIX_RESAMPLE_US);
+#endif
         const uint8_t sample2 = user_matrix_read_rows();
 
         if (sample1 == sample2) {

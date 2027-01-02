@@ -8,6 +8,13 @@
 #define MATRIX_ROWS 5
 #define MATRIX_COLS 16
 
+// 18 subframes make an LED frame: at one per scan that is 56 Hz, which shows up on camera
+#define LED_SUBFRAMES_PER_SCAN 3
+
+#define MATRIX_RESAMPLE_US 0 // the LEDs are dark during a sweep, and 10 us per column costs a sixth of their lit time
+
+#define SLEEP_TIMEOUT 65000u // LED frames, ~6 min
+
 // Row Pin Bits
 #define KB_R0_P7_1 _P7_1
 #define KB_R1_P7_2 _P7_2

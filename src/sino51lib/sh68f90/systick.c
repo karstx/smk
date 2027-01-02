@@ -3,8 +3,12 @@
 #include "tick.h"
 #include <stdint.h>
 
-#define RELOAD_LED_SUBFRAME 0xFCDF // 65536 - 801, 400 us
-#define RELOAD_MATRIX_SCAN  0xFF37 // 65536 - 201, ~100 us against a ~320 us sweep
+#ifndef LED_SUBFRAME_US
+#    define LED_SUBFRAME_US 400
+#endif
+
+#define RELOAD_LED_SUBFRAME (uint16_t)(65535u - 2u * LED_SUBFRAME_US) // Timer2 runs at 2 MHz
+#define RELOAD_MATRIX_SCAN  0xFF37                                    // 65536 - 201, ~100 us; the sweep overruns it
 
 static void timer2_reload(uint16_t reload)
 {
